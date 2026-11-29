@@ -11,23 +11,31 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ekonomi">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121715" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F5F6FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C12" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css?v=__VERSION__">
 </head>
 <body>
 <header class="top">
-  <h1 id="title">Delad ekonomi</h1>
-  <button id="refresh" class="icon-btn" aria-label="Uppdatera">⟳</button>
+  <div class="heading">
+    <span class="sub" id="subtitle"></span>
+    <h1 id="title">Delad ekonomi</h1>
+  </div>
+  <div class="top-actions">
+    <button id="refresh" class="icon-btn" aria-label="Uppdatera"></button>
+    <a id="profile" class="profile" href="#/installningar" data-tab="installningar" aria-label="Profil och inställningar" hidden></a>
+  </div>
 </header>
 <main id="view" aria-live="polite"></main>
 <nav class="tabs" id="tabs" hidden>
-  <a href="#/" data-tab="">Översikt</a>
-  <a href="#/inkomster" data-tab="inkomster">Inkomster</a>
-  <a href="#/ny" data-tab="ny" class="add">＋</a>
-  <a href="#/historik" data-tab="historik">Historik</a>
-  <a href="#/installningar" data-tab="installningar">Inställningar</a>
+  <a href="#/" data-tab="" aria-label="Översikt"></a>
+  <a href="#/inkomster" data-tab="inkomster" aria-label="Inkomster"></a>
+  <a href="#/ny" data-tab="ny" class="add" aria-label="Lägg till"></a>
+  <a href="#/historik" data-tab="historik" aria-label="Historik"></a>
 </nav>
 <div id="toast" class="toast" hidden></div>
 <script src="config.js?v=__VERSION__"></script>

@@ -5,7 +5,30 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const view = $('#view');
 
 const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
-const ICON = { utlagg: '🧾', inkomst: '💼', aterkommande: '🔁', swish: '💸', procent: '％' };
+const svg = (d, w = 20, sw = 2) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC = {
+  home: svg('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>', 22),
+  chart: svg('<path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/>', 22),
+  plus: svg('<path d="M12 5v14"/><path d="M5 12h14"/>', 24, 2.4),
+  history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>', 22),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="m4.9 4.9 2.1 2.1"/><path d="m17 17 2.1 2.1"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="m4.9 19.1 2.1-2.1"/><path d="m17 7 2.1-2.1"/>', 16, 2.2),
+  refresh: svg('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>', 20),
+  receipt: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>'),
+  briefcase: svg('<rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
+  repeat: svg('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
+  swish: svg('<path d="M7 17 17 7"/><path d="M8 7h9v9"/>', 18, 2.2),
+  percent: svg('<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>'),
+  calendar: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>', 18),
+  alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>', 18),
+  chevron: svg('<path d="m9 6 6 6-6 6"/>', 18),
+  check: svg('<path d="M20 6 9 17l-5-5"/>', 14, 2.6),
+  camera: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 20),
+};
+const TYPE_ICON = { utlagg: 'receipt', inkomst: 'briefcase', aterkommande: 'repeat', swish: 'swish', procent: 'percent' };
+function iconFor(e) {
+  const who = e.type === 'swish' ? 'ok' : e.type === 'procent' ? '' : personClass(e.person || e.createdBy) === 'b' ? 'b' : '';
+  return `<span class="ico ${who}">${IC[TYPE_ICON[e.type]] || ''}</span>`;
+}
 const TYPE_NAME = { utlagg: 'Utlägg', inkomst: 'Inkomst', aterkommande: 'Fast inkomst', swish: 'Swish', procent: 'Procentsats' };
 
 let S = null;
@@ -152,7 +175,7 @@ async function refresh(quiet = false) {
     if (!quiet) toast(err.message, true);
     if (!S) renderLogin(err.message);
   } finally {
-    btn.textContent = '⟳';
+    btn.innerHTML = IC.refresh;
   }
 }
 
@@ -171,10 +194,31 @@ async function mutate(action, body, done) {
 // ---------- routing ----------
 const route = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || '');
 
+const TITLES = { '': 'Översikt', inkomster: 'Inkomster', ny: 'Nytt köp', historik: 'Historik', installningar: 'Inställningar' };
+const WEEKDAYS = ['Söndag', 'Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag'];
+
+function setHeader(title, sub) {
+  $('#title').textContent = title;
+  $('#subtitle').textContent = sub || '';
+  $('#subtitle').hidden = !sub;
+}
+
+function renderProfile() {
+  const p = $('#profile');
+  const me = S && S.people.find((x) => x.key === S.me);
+  if (!me || !me.named) { p.hidden = true; return; }
+  p.hidden = false;
+  p.setAttribute('aria-current', route() === 'installningar' ? 'page' : 'false');
+  p.innerHTML = `<span class="avatar ${personClass(me.key)}">${esc(me.name.slice(0, 1).toUpperCase())}</span><span>${esc(me.name)}</span><span class="gear">${IC.gear}</span>`;
+}
+
 function render() {
   if (!S) return;
+  renderProfile();
   if (!S.people.find((p) => p.key === S.me)?.named) return renderWelcome();
   const r = route();
+  const d = new Date(S.today + 'T12:00:00');
+  setHeader(TITLES[r] ?? 'Översikt', r === '' ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}` : r === 'inkomster' && S.summary.percent !== null ? `${S.summary.percent} % går till potten` : '');
   $('#tabs').hidden = false;
   $$('#tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === r ? 'page' : 'false'));
   const views = { '': overview, inkomster: incomes, ny: addExpense, historik: historyView, installningar: settings };
@@ -186,6 +230,8 @@ window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); }
 // ---------- login ----------
 function renderLogin(error) {
   $('#tabs').hidden = true;
+  $('#profile').hidden = true;
+  setHeader('Delad ekonomi');
   view.innerHTML = `
     <div class="card">
       <h2>Logga in</h2>
@@ -207,6 +253,7 @@ function renderLogin(error) {
 // ---------- first login ----------
 function renderWelcome() {
   $('#tabs').hidden = true;
+  setHeader('Delad ekonomi');
   view.innerHTML = `
     <div class="card">
       <h2>Välkommen!</h2>
@@ -299,20 +346,21 @@ function overview() {
     if (set.from === S.me) {
       settle = `
         <div class="card hero">
-          <div class="muted">Du ska swisha</div>
-          <div class="big amount">${kr(set.amount)}</div>
-          <div>till ${esc(toP.name)}</div>
+          <span class="label">Du ska swisha ${esc(toP.name)}</span>
+          <span class="big">${kr(set.amount)}</span>
+          <span class="label">så går ni jämnt ut</span>
           <div class="actions">
-            ${toP.swish ? `<a class="btn" href="${swishLink(toP.swish, set.amount)}">Öppna Swish</a>` : ''}
+            ${toP.swish ? `<a class="btn" href="${swishLink(toP.swish, set.amount)}">${IC.swish} Öppna Swish</a>` : ''}
             <button class="secondary" id="paid">Jag har swishat</button>
           </div>
-          ${toP.swish ? '' : `<p class="small muted">Lägg in ${esc(toP.name)}s Swish-nummer under Inställningar för en direktlänk.</p>`}
+          ${toP.swish ? '' : `<p class="small">Lägg in ${esc(toP.name)}s Swish-nummer under Inställningar för en direktlänk.</p>`}
         </div>`;
     } else {
       settle = `
         <div class="card hero">
-          <div class="muted">${esc(nameOf(set.from))} ska swisha dig</div>
-          <div class="big amount">${kr(set.amount)}</div>
+          <span class="label">${esc(nameOf(set.from))} ska swisha dig</span>
+          <span class="big">${kr(set.amount)}</span>
+          <span class="label">så går ni jämnt ut</span>
           <div class="actions"><button class="secondary" id="received">Jag har fått pengarna</button></div>
         </div>`;
     }
@@ -325,25 +373,30 @@ function overview() {
   }
 
   const held = s.persons.map((p) => Math.max(0, p.potHeld));
-  const heldSum = held.reduce((a, b) => a + b, 0) || 1;
+  const heldSum = held.reduce((a, b) => a + b, 0);
   const pot = `
     <div class="card">
-      <div class="muted">Kvar i potten</div>
-      <div class="big amount">${kr(s.pot.left)}</div>
-      <div class="split">${held.map((h) => `<span style="width:${(100 * h) / heldSum}%"></span>`).join('')}</div>
-      <div class="legend">${s.persons.map((p) => `<span><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))} ${kr(p.potHeld)}</span>`).join('')}</div>
-      <div class="row" style="margin-top:8px"><span class="label">Insatt (${s.percent ?? '?'} % av inkomster)</span><span class="value">${kr(s.pot.in)}</span></div>
+      <div class="pot-head"><span class="label">Kvar i potten</span><span class="chip">${s.percent ?? '?'} % av inkomst</span></div>
+      <div class="big">${kr(s.pot.left)}</div>
+      <div class="split${heldSum ? '' : ' empty'}">${held.map((h) => `<span style="flex:${heldSum ? h : 1}"></span>`).join('')}</div>
+      <div class="held">${s.persons.map((p) => `<div><span class="who"><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))} håller</span><strong>${kr(p.potHeld)}</strong></div>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><span class="label">Insatt</span><span class="value">${kr(s.pot.in)}</span></div>
       <div class="row"><span class="label">Använt</span><span class="value">${kr(s.pot.spent)}</span></div>
     </div>`;
 
+  const alertLink = (href, title, sub, icon = 'calendar') => `
+    <a class="alert" href="${href}"><span class="ic">${IC[icon]}</span><span class="txt"><strong>${title}</strong>${sub ? `<span>${sub}</span>` : ''}</span>${IC.chevron}</a>`;
   const alerts = [];
   const mine = s.missing.filter((m) => m.person === S.me);
-  if (s.percent === null) alerts.push(`<strong>Ingen procentsats är satt.</strong> <a href="#/installningar">Lägg in hur många procent av inkomsten som går till potten.</a>`);
-  if (mine.length) alerts.push(`<strong>Inkomster saknas:</strong> ${mine.map((m) => `${monthName(m.month)} (${m.kind === 'bekräfta' ? 'bekräfta' : 'prognos'})`).join(', ')}. <a href="#/inkomster">Lägg in</a>`);
+  if (s.percent === null) alerts.push(alertLink('#/installningar', 'Ingen procentsats är satt', 'Lägg in hur många procent av inkomsten som går till potten', 'percent'));
+  const confirmMine = mine.filter((m) => m.kind === 'bekräfta');
+  const forecastMine = mine.filter((m) => m.kind === 'prognos');
+  if (confirmMine.length) alerts.push(alertLink('#/inkomster', `Bekräfta inkomst för ${confirmMine.map((m) => monthName(m.month)).join(', ')}`, 'Även om den var 0 kr'));
+  if (forecastMine.length) alerts.push(alertLink('#/inkomster', `Lägg in prognos för ${forecastMine.map((m) => monthName(m.month)).join(' och ')}`, 'Tar tio sekunder'));
   const theirs = s.missing.filter((m) => m.person !== S.me && m.kind === 'bekräfta');
-  if (theirs.length) alerts.push(`${esc(nameOf(theirs[0].person))} har inte bekräftat ${theirs.map((m) => monthName(m.month)).join(', ')}.`);
-  if (s.gaps.length) alerts.push(`<strong>Poster saknas i arket:</strong> #${s.gaps.join(', #')}. Någon kan ha tagit bort rader direkt i Google Sheets.`);
-  s.problems.forEach((p) => alerts.push(esc(p.text)));
+  if (theirs.length) alerts.push(`<div class="card warn small">${esc(nameOf(theirs[0].person))} har inte bekräftat ${theirs.map((m) => monthName(m.month)).join(', ')}.</div>`);
+  if (s.gaps.length) alerts.push(`<div class="card warn small"><strong>Poster saknas i arket:</strong> #${s.gaps.join(', #')}. Någon kan ha tagit bort rader direkt i Google Sheets.</div>`);
+  s.problems.forEach((p) => alerts.push(`<div class="card warn small">${esc(p.text)}</div>`));
 
   const people = `
     <div class="card">
@@ -355,9 +408,9 @@ function overview() {
           ['Till potten', 'owed'],
           ['Har betalat', 'paid'],
           ['Andel av köpen', 'share'],
-        ].map(([label, k]) => `<tr><td class="muted small">${label}</td>${s.persons.map((p) => `<td class="num">${kr(p[k])}</td>`).join('')}</tr>`).join('')}
-        <tr><td class="muted small">Swish netto</td>${s.persons.map((p) => `<td class="num">${kr(p.swishOut - p.swishIn, { sign: true })}</td>`).join('')}</tr>
-        <tr><td><strong>Saldo</strong></td>${s.persons.map((p) => `<td class="num"><strong class="${p.balance < 0 ? 'neg' : p.balance > 0 ? 'pos' : ''}">${kr(p.balance, { sign: true })}</strong></td>`).join('')}</tr>
+        ].map(([label, k]) => `<tr><td class="muted small">${label}</td>${s.persons.map((p) => `<td>${kr(p[k])}</td>`).join('')}</tr>`).join('')}
+        <tr><td class="muted small">Swish netto</td>${s.persons.map((p) => `<td>${kr(p.swishOut - p.swishIn, { sign: true })}</td>`).join('')}</tr>
+        <tr><td><strong>Saldo</strong></td>${s.persons.map((p) => `<td><strong class="${p.balance < 0 ? 'neg' : p.balance > 0 ? 'pos' : ''}">${kr(p.balance, { sign: true })}</strong></td>`).join('')}</tr>
       </table>
       <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster.</p>
     </div>`;
@@ -371,12 +424,12 @@ function overview() {
   view.innerHTML = `
     ${installGuide({ dismissible: true })}
     ${settle}
-    ${alerts.map((a) => `<div class="card warn small">${a}</div>`).join('')}
+    ${alerts.join('')}
     ${pot}
-    ${people}
+    <div class="section-head"><h2>Senaste</h2><a href="#/historik">Visa allt</a></div>
+    ${recent.length ? `<div class="card list"><ul class="list-ul">${recent.map(entryRow).join('')}</ul></div>` : '<div class="card"><p class="empty">Inget inlagt än. Tryck ＋ för att lägga till ett köp.</p></div>'}
     ${forecast}
-    <div class="card"><h2>Senaste</h2>${recent.length ? `<ul class="list">${recent.map(entryRow).join('')}</ul>` : '<p class="empty">Inget inlagt än. Tryck ＋ för att lägga till ett köp.</p>'}
-      <div class="actions"><a class="btn secondary" href="#/historik">Visa allt</a></div></div>`;
+    ${people}`;
 
   bindEntryRows();
   bindInstallGuide();
@@ -415,16 +468,16 @@ function entrySub(e) {
 
 function entryAmount(e) {
   if (e.type === 'procent') return `${e.amount / 100} %`;
-  if (e.type === 'inkomst') return kr(e.amount ?? e.forecast);
+  if (e.type === 'inkomst') return (e.amount ? '+' : '') + kr(e.amount ?? e.forecast);
   if (e.type === 'aterkommande') return kr(e.amount) + '/mån';
   return kr(e.amount);
 }
 
 const entryRow = (e) => `
   <li class="entry${e.deleted ? ' deleted' : ''}" data-id="${e.id}">
-    <span class="ico">${ICON[e.type] || '•'}</span>
+    ${iconFor(e)}
     <span class="main"><span class="t">${esc(entryTitle(e))}</span><span class="s">${esc(entrySub(e))}</span></span>
-    <span class="amount">${entryAmount(e)}</span>
+    <span class="amount${e.type === 'inkomst' && e.amount ? ' in' : ''}">${entryAmount(e)}</span>
   </li>`;
 
 function bindEntryRows() {
@@ -451,7 +504,7 @@ function openEntry(id) {
     e.changedAt ? ['Ändrad', `${nameOf(e.changedBy)} ${dateLabel(e.changedAt)}`] : null,
   ].filter(Boolean);
   dialog(`
-    <h2>${ICON[e.type]} ${esc(entryTitle(e))}</h2>
+    <div style="display:flex;align-items:center;gap:12px">${iconFor(e)}<h2 style="margin:0">${esc(entryTitle(e))}</h2></div>
     <p class="muted small">#${e.id}${e.deleted ? ' · borttagen' : ''}</p>
     ${rows.map(([k, v]) => `<div class="row"><span class="label">${k}</span><span class="value">${esc(v)}</span></div>`).join('')}
     ${items}
@@ -523,25 +576,25 @@ function incomes() {
   view.innerHTML = `
     <div class="card">
       <h2>Fast inkomst</h2>
-      <p class="muted small">För lön som är densamma varje månad. Månaderna räknas som bekräftade automatiskt, och du kan skriva över en enskild månad om beloppet blev annorlunda.</p>
-      ${rules.length ? `<ul class="list">${rules.map(entryRow).join('')}</ul>` : ''}
-      <div class="actions"><button class="secondary" id="newFixed">Lägg till fast inkomst</button></div>
+      ${rules.length ? `<ul class="list-ul">${rules.map(entryRow).join('')}</ul>` : '<p class="muted small">För lön som är densamma varje månad. Månaderna räknas som bekräftade automatiskt, och en enskild månad kan skrivas över om beloppet blev annorlunda.</p>'}
+      <div class="actions"><button class="secondary" id="newFixed">${IC.plus} Lägg till fast inkomst</button></div>
     </div>
-    <div class="card">
-      <h2>Inkomster</h2>
-      <p class="muted small">Lägg in prognoser för de månader ni vet, och bekräfta beloppet när pengarna kommit. ${s.percent !== null ? `${s.percent} % av varje bekräftad inkomst går till potten.` : ''}</p>
+    <div class="section-head"><h2>Per månad</h2></div>
+    <div class="card" style="padding:12px 10px">
+      <p class="muted small" style="margin:0 6px 10px">Lägg in en prognos för de månader du vet, och bekräfta beloppet när pengarna kommit.</p>
       <table class="months">
         <tr><th></th>${S.people.map((p) => `<th><i class="dot ${personClass(p.key)}"></i>${esc(p.name)}</th>`).join('')}</tr>
-        ${list.map((m) => `<tr><td class="m${m === s.month ? ' now' : ''}">${Month(m)}</td>${S.people.map((p) => {
+        ${list.map((m) => `<tr><td class="m${m === s.month ? ' now' : ''}">${Month(m)}${m === s.month ? '<small>nu</small>' : ''}</td>${S.people.map((p) => {
           const e = find(p.key, m);
           const f = e?.amount != null ? null : fixedAt(p.key, m);
-          const cls = e?.amount != null || f?.confirmed ? 'confirmed' : e?.forecast != null || f ? 'forecast' : 'missing';
-          const label = e?.amount != null ? kr(e.amount) : f?.confirmed ? kr(f.amount) : e?.forecast != null ? kr(e.forecast) : f ? kr(f.amount) : 'Lägg in';
-          const k = e?.amount != null ? 'bekräftad ✓' : f?.confirmed ? 'fast ✓' : e?.forecast != null ? 'prognos' : f ? 'fast' : due.has(`${p.key}|${m}`) ? 'saknas' : '';
-          return `<td><button class="cell ${cls}${due.has(`${p.key}|${m}`) ? ' due' : ''}" data-p="${esc(p.key)}" data-m="${m}"><span class="k">${k}</span>${label}</button></td>`;
+          const cls = e?.amount != null || f?.confirmed ? 'confirmed' : e?.forecast != null ? 'forecast' : f ? 'fixed' : 'missing';
+          const isDue = due.has(`${p.key}|${m}`);
+          const label = e?.amount != null ? kr(e.amount) : f?.confirmed ? kr(f.amount) : e?.forecast != null ? kr(e.forecast) : f ? kr(f.amount) : isDue ? 'Saknas' : 'Lägg in';
+          const k = e?.amount != null ? 'bekräftad ✓' : f?.confirmed ? 'fast ✓' : e?.forecast != null ? 'prognos' : f ? 'fast' : isDue ? '' : '';
+          return `<td><button class="cell ${cls}${isDue ? ' due' : ''}" data-p="${esc(p.key)}" data-m="${m}">${k ? `<span class="k">${k}</span>` : ''}${label}</button></td>`;
         }).join('')}</tr>`).join('')}
       </table>
-      <div class="actions"><button class="secondary" id="older">Visa äldre månader</button></div>
+      <div class="actions" style="margin:12px 6px 4px"><button class="secondary" id="older">Visa äldre månader</button></div>
     </div>`;
   $$('.cell').forEach((b) => (b.onclick = () => incomeDialog(b.dataset.p, b.dataset.m)));
   $('#newFixed').onclick = () => fixedDialog(null);
@@ -631,7 +684,7 @@ function fixedDialog(e) {
 let addMode = 'scan';
 
 function addExpense() {
-  const tabs = [['scan', 'Skanna kvitto'], ['manual', 'Skriv in'], ['swish', 'Swish']];
+  const tabs = [['scan', 'Kvitto'], ['manual', 'Skriv in'], ['swish', 'Swish']];
   view.innerHTML = `
     <div class="seg" role="group">${tabs.map(([k, t]) => `<button data-mode="${k}" aria-pressed="${addMode === k}">${t}</button>`).join('')}</div>
     <div id="addBody"></div>`;
@@ -640,13 +693,34 @@ function addExpense() {
 }
 
 function scanForm(root) {
+  if (scanned) {
+    const sc = scanned;
+    root.innerHTML = `
+      <div class="card" style="display:flex;align-items:center;gap:14px;padding:14px">
+        <img src="${sc.thumb}" alt="" style="width:56px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--line);flex:none">
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+          <strong style="font-size:17px">${esc(sc.store || 'Kvitto')}</strong>
+          <span class="small muted">${esc(dateLabel(sc.date))} · ${sc.items.length} varor · läst på ${sc.secs.replace('.', ',')} s</span>
+        </div>
+        <label class="icon-btn" for="cam" aria-label="Fota igen" style="margin:0;cursor:pointer">${IC.camera}</label>
+      </div>
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+      <input type="file" id="pick" accept="image/*" hidden>
+      <p id="scanStatus" class="small muted"></p>
+      <img id="preview" class="preview" hidden alt="">
+      <div id="scanResult"></div>`;
+    $('#cam').onchange = onReceipt;
+    $('#pick').onchange = onReceipt;
+    renderScan();
+    return;
+  }
   root.innerHTML = `
     <div class="card">
-      <h2>Kvitto</h2>
+      <h2>Fota kvittot</h2>
       <p class="muted small">Bilden skickas till Googles AI-tjänst Gemini, som läser av varor och priser. På gratisnivån får Google använda innehållet för att förbättra sina tjänster, så fota bara kvittot.</p>
       <div class="actions">
-        <label class="btn" for="cam" style="margin:0;color:var(--accent-ink)">📷 Ta kort</label>
-        <label class="btn secondary" for="pick" style="margin:0">Välj bild</label>
+        <label class="btn" for="cam" style="margin:0;color:var(--accent-ink)">${IC.camera} Ta kort</label>
+        <label class="btn secondary" for="pick" style="margin:0;color:var(--ink)">Välj bild</label>
       </div>
       <input type="file" id="cam" accept="image/*" capture="environment" hidden>
       <input type="file" id="pick" accept="image/*" hidden>
@@ -674,6 +748,7 @@ async function onReceipt(ev) {
   ev.target.value = '';
   if (!file) return;
   scanned = null;
+  if (!$('#scanResult')) scanForm($('#addBody'));
   $('#scanResult').innerHTML = '';
   const st = $('#scanStatus');
   st.innerHTML = '<span class="spinner"></span> Läser kvittot…';
@@ -685,6 +760,7 @@ async function onReceipt(ev) {
     const r = await api('scanReceipt', { image: dataUrl.split(',')[1], mime: 'image/jpeg' }, 90000);
     const { items, total } = itemsFromLines(r.receipt.lines);
     scanned = {
+      thumb: await downscale(file, 240),
       store: r.receipt.store || '',
       date: /^\d{4}-\d{2}-\d{2}$/.test(r.receipt.date || '') ? r.receipt.date : S.today,
       items: items.map((it) => ({ name: it.name, price: it.price, discount: it.discount, pant: it.pant, uncertain: it.uncertain, shared: true })),
@@ -692,8 +768,7 @@ async function onReceipt(ev) {
       lines: r.receipt.lines,
       secs: ((performance.now() - t0) / 1000).toFixed(1),
     };
-    st.textContent = `Läst på ${scanned.secs} s.`;
-    renderScan();
+    scanForm($('#addBody'));
   } catch (err) {
     st.textContent = '';
     toast('Kunde inte läsa kvittot: ' + err.message, true);
@@ -712,24 +787,25 @@ function renderScan() {
   const shared = sc.items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
   const matches = sc.total !== null && all === sc.total;
   root.innerHTML = `
-    <div class="card">
-      <h2>Vad var gemensamt?</h2>
-      <p class="muted small">Bocka ur det som var privat.</p>
+    <div class="section-head"><h2>Vad var gemensamt?</h2><span class="small muted">Tryck för att växla</span></div>
+    <div class="card list">
       <div class="items">${sc.items.map((it, i) => `
         <label class="item${it.shared ? '' : ' off'}"><input type="checkbox" data-i="${i}"${it.shared ? ' checked' : ''}>
-          <span class="name">${esc(it.name)}${it.discount || it.pant || it.uncertain ? `<small>${[it.discount ? `rabatt ${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? '⚠ osäker, kontrollera' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
+          <span class="name">${esc(it.name)}${!it.shared ? '<small class="warn" style="color:var(--faint)">Privat</small>' : it.discount || it.pant || it.uncertain ? `<small${it.uncertain ? ' class="warn"' : ''}>${[it.discount ? `Rabatt −${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? 'Osäker, kontrollera beloppet' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
           <span class="amount">${kr(it.price)}</span></label>`).join('')}</div>
-      <div class="sum"><span>Gemensamt</span><span class="amount">${kr(shared)}</span></div>
-      <p class="check ${matches ? 'ok' : 'bad'}">${matches ? `✓ Varorna summerar till kvittots total ${kr(sc.total)}` : `⚠ Varorna blir ${kr(all)} men kvittots total är ${sc.total === null ? 'okänd' : kr(sc.total)}. Kontrollera beloppen.`}</p>
-      <div class="actions"><button class="secondary" id="allOn">Alla</button><button class="secondary" id="allOff">Inga</button></div>
+    </div>
+    <p class="check ${matches ? 'ok' : 'bad'}">${matches ? `${IC.check} Summerar till kvittots ${kr(sc.total)}` : `${IC.alert} Varorna blir ${kr(all)} men kvittots total är ${sc.total === null ? 'okänd' : kr(sc.total)}. Kontrollera beloppen.`}</p>
+    <div class="actions"><button class="secondary" id="allOn">Alla gemensamma</button><button class="secondary" id="allOff">Inga</button></div>
+    <div class="card">
       <div class="grid2">
-        <div><label>Butik</label><input id="sStore" value="${esc(sc.store)}"></div>
-        <div><label>Datum</label><input id="sDate" type="date" value="${esc(sc.date)}"></div>
+        <div><label style="margin-top:0">Butik</label><input id="sStore" value="${esc(sc.store)}"></div>
+        <div><label style="margin-top:0">Datum</label><input id="sDate" type="date" value="${esc(sc.date)}"></div>
       </div>
       <label>Betalare</label><select id="sPayer">${personOptions(S.me)}</select>
-      <div class="actions"><button id="saveScan" ${shared ? '' : 'disabled'}>Spara utlägg ${kr(shared)}</button></div>
-      <details><summary class="small muted">Kvittots rader enligt Gemini</summary><pre class="lines">${esc(sc.lines.map((l) => `${l.type.padEnd(12)} ${l.amount == null ? ''.padStart(9) : String(l.amount).padStart(9)}  ${l.text}`).join('\n'))}</pre></details>
-    </div>`;
+      <details style="margin-top:12px"><summary class="small muted">Kvittots rader enligt Gemini</summary><pre class="lines">${esc(sc.lines.map((l) => `${l.type.padEnd(12)} ${l.amount == null ? ''.padStart(9) : String(l.amount).padStart(9)}  ${l.text}`).join('\n'))}</pre></details>
+    </div>
+    <div class="scan-pad"></div>
+    <div class="save-bar"><span class="sum"><span>Gemensamt</span><strong>${kr(shared)}</strong></span><button id="saveScan" ${shared ? '' : 'disabled'}>Spara köp</button></div>`;
   $$('input[data-i]', root).forEach((c) => (c.onchange = () => { sc.items[c.dataset.i].shared = c.checked; renderScan(); }));
   $('#allOn').onclick = () => { sc.items.forEach((i) => (i.shared = true)); renderScan(); };
   $('#allOff').onclick = () => { sc.items.forEach((i) => (i.shared = false)); renderScan(); };
@@ -809,7 +885,7 @@ function historyView() {
     .sort((a, b) => b.id - a.id);
   view.innerHTML = `
     <div class="seg" role="group">${filters.map(([k, t]) => `<button data-f="${k}" aria-pressed="${historyFilter === k}">${t}</button>`).join('')}</div>
-    <div class="card">${list.length ? `<ul class="list">${list.map(entryRow).join('')}</ul>` : '<p class="empty">Inga poster.</p>'}</div>
+    <div class="card list">${list.length ? `<ul class="list-ul">${list.map(entryRow).join('')}</ul>` : '<p class="empty">Inga poster.</p>'}</div>
     <div class="card">
       <h2>Ändringslogg</h2>
       <p class="muted small">Allt som lagts till, ändrats eller tagits bort. Hela loggen finns i fliken "Logg" i Google-arket.</p>
@@ -946,7 +1022,11 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'push') refresh(true); });
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) refresh(true); });
+$('#refresh').innerHTML = IC.refresh;
 $('#refresh').onclick = () => refresh();
+for (const [tab, icon] of [['', 'home'], ['inkomster', 'chart'], ['ny', 'plus'], ['historik', 'history']]) {
+  $(`#tabs a[data-tab="${tab}"]`).innerHTML = IC[icon];
+}
 
 if (token()) {
   view.innerHTML = '<p class="empty"><span class="spinner"></span> Hämtar…</p>';

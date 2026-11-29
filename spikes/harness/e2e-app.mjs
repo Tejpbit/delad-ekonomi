@@ -107,9 +107,9 @@ const jpeg = await b.evaluate(() => {
 }).then((s) => Buffer.from(s, 'base64'));
 await b.setInputFiles('#pick', { name: 'kvitto.jpg', mimeType: 'image/jpeg', buffer: jpeg });
 await b.waitForSelector('#saveScan');
-assert.match(await text(b, '.check'), /✓ Varorna summerar till kvittots total 1 148,90 kr/);
+assert.match(await text(b, '.check'), /Summerar till kvittots 1 148,90 kr/);
 await b.click('label.item:has-text("Doftljus") input');
-assert.match(await text(b, '#saveScan'), /1 099 kr/);
+assert.match(await text(b, '.save-bar'), /1 099 kr/);
 await shot(b, 'kvitto');
 await b.click('#saveScan');
 await toastSays(b, /Utlägg 1 099 kr sparat/);
@@ -124,8 +124,8 @@ await shot(b, 'oversikt-kim');
 
 // Owed: Alex 12 000, Kim 7 500; spent 2 299,50; Alex's share = 2299.50*12000/19500 = 1415.08
 const view = await text(a, '#view');
-assert.match(view, /Kvar i potten\s*17 200,50 kr/);
-assert.match(view, /Alex\s*10 584,92 kr/);
+assert.match(view, /Kvar i potten[\s\S]*?17 200,50 kr/);
+assert.match(view, /Alex håller\s*10 584,92 kr/);
 assert.match(view, /Ingen swish behövs än/);
 
 // Below the default 500 kr threshold: no swish card yet. Lower the threshold to 100 kr.
@@ -137,7 +137,7 @@ await toastSays(a, /Sparat/);
 await a.click('a[data-tab=""]');
 await a.waitForSelector('.card.hero');
 const aView = await text(a, '#view');
-assert.match(aView, /Du ska swisha\s*214,58 kr\s*till Kim/);
+assert.match(aView, /Du ska swisha Kim\s*214,58 kr/);
 const swishHref = await a.getAttribute('.card.hero a.btn', 'href');
 assert.match(decodeURIComponent(swishHref), /"payee":\{"value":"0704445566"\}.*"amount":\{"value":214\.58\}/);
 await shot(a, 'swisha');
