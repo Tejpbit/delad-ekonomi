@@ -133,6 +133,9 @@ function pushTo(user, message) {
 // Run from the editor whenever oauthScopes change, so the owner grants every scope the
 // web app needs (opening /exec does not ask again once the app has been authorized).
 function authorize() {
+  // With granular consent a scope skipped once is not asked for again; this asks for
+  // every scope in the manifest that is still missing.
+  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
   SpreadsheetApp.getActive().getName();
   ScriptApp.getProjectTriggers();
