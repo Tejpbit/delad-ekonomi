@@ -3,7 +3,6 @@
 // Usage: node test-photos.mjs [--lines]
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 
 const root = path.join(import.meta.dirname, '..', '..');
@@ -14,9 +13,7 @@ const token = Object.keys(tokens).find((k) => tokens[k] === 'Alex');
 const expected = fs.existsSync(path.join(dir, 'expected.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'expected.json'), 'utf8')) : {};
 const showLines = process.argv.includes('--lines');
 
-const appSrc = fs.readFileSync(path.join(root, 'spikes/pwa/app.js'), 'utf8');
-const ctx = vm.createContext({});
-vm.runInContext(appSrc.slice(appSrc.indexOf('const ore ='), appSrc.indexOf('function renderItems(')) + '\nthis.itemsFromLines = itemsFromLines;', ctx);
+const ctx = await import('../../app/receipt.js');
 
 // Same size and quality as the page sends (downscale to 1600 px, JPEG).
 function asPageSends(file) {

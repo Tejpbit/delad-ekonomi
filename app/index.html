@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delad ekonomi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ekonomi">
+<meta name="theme-color" content="#2f5d50">
+<link rel="stylesheet" href="styles.css?v=__VERSION__">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Delad ekonomi</h1>
+  <button id="refresh" class="icon-btn" aria-label="Uppdatera">⟳</button>
+</header>
+<main id="view" aria-live="polite"></main>
+<nav class="tabs" id="tabs" hidden>
+  <a href="#/" data-tab="">Översikt</a>
+  <a href="#/inkomster" data-tab="inkomster">Inkomster</a>
+  <a href="#/ny" data-tab="ny" class="add">＋</a>
+  <a href="#/historik" data-tab="historik">Historik</a>
+  <a href="#/installningar" data-tab="installningar">Inställningar</a>
+</nav>
+<div id="toast" class="toast" hidden></div>
+<script src="config.js?v=__VERSION__"></script>
+<script type="module" src="app.js?v=__VERSION__"></script>
+</body>
+</html>

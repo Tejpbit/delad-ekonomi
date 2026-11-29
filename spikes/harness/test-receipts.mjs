@@ -4,17 +4,13 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 
 const root = path.join(import.meta.dirname, '..', '..');
 const api = fs.readFileSync(path.join(root, 'spikes/pwa/config.js'), 'utf8').match(/'(.*)'/)[1];
 const tokens = JSON.parse(fs.readFileSync(path.join(root, '.secrets/tokens.json'), 'utf8'));
 const token = Object.keys(tokens).find((k) => tokens[k] === 'Alex');
 
-const appSrc = fs.readFileSync(path.join(root, 'spikes/pwa/app.js'), 'utf8');
-const fnSrc = appSrc.slice(appSrc.indexOf('const ore ='), appSrc.indexOf('function renderItems('));
-const ctx = vm.createContext({});
-vm.runInContext(fnSrc + '\nthis.itemsFromLines = itemsFromLines;', ctx);
+const ctx = await import('../../app/receipt.js');
 
 const RECEIPTS = {
   'ica-rabatt-pant-tusental': {

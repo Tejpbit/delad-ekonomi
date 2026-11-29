@@ -1,0 +1,210 @@
+// Runs the backend (.gs files) in the Node shim with an in-memory sheet and a stubbed
+// push service, and checks the ledger math, the API, logging and notifications.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createAppsScript } from './appsscript-shim.mjs';
+
+let clock = new Date('2026-03-10T08:00:00Z');
+const pushes = [];
+const gas = createAppsScript({
+  dir: path.join(import.meta.dirname, '..', '..', 'backend'),
+  now: () => clock,
+  fetchStub: (url) => {
+    pushes.push(url);
+    return { status: 201, body: '' };
+  },
+});
+const { ctx, store, sheets, triggers } = gas;
+store.TOKENS = JSON.stringify({ ta: 'Alex', tb: 'Kim' });
+store.SUBSCRIPTIONS = JSON.stringify({
+  'https://push.example/a': { user: 'Alex', subscription: { endpoint: 'https://push.example/a' } },
+  'https://push.example/b': { user: 'Kim', subscription: { endpoint: 'https://push.example/b' } },
+});
+
+function call(token, body) {
+  return JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ token, ...body }) } }).getContent());
+}
+const save = (token, entry) => call(token, { action: 'save', entry });
+const inbox = (who) => JSON.parse(store.INBOX)[who].at(-1);
+const queued = (who) => JSON.parse(store.INBOX)[who].map((m) => m.body).join('\n');
+const pushedTo = (who) => pushes.filter((u) => u.endsWith(who === 'Alex' ? '/a' : '/b')).length;
+let step = 0;
+const ok = (name) => console.log(`✓ ${++step} ${name}`);
+
+// Empty state
+let s = call('ta', { action: 'state' });
+assert.equal(s.ok, true);
+assert.equal(s.me, 'Alex');
+assert.deepEqual(s.people.map((p) => p.key), ['Alex', 'Kim']);
+assert.equal(s.threshold, 50000);
+assert.equal(s.summary.pot.in, 0);
+assert.equal(s.summary.settlement, null);
+ok('empty state');
+
+assert.equal(call('nope', { action: 'state' }).ok, false);
+ok('bad token rejected');
+
+// 30 % from January
+s = save('ta', { type: 'procent', month: '2026-01', amount: 3000 });
+assert.equal(s.ok, true, s.error);
+assert.equal(s.saved, 1);
+assert.equal(s.summary.percent, 30);
+assert.equal(inbox('Kim').body, 'procentsats 30 % från 2026-01 (#1)');
+assert.equal(pushedTo('Kim'), 1);
+assert.equal(pushedTo('Alex'), 0);
+ok('percentage saved, other person notified');
+
+// Incomes: one person earns in January, the other in February
+save('ta', { type: 'inkomst', month: '2026-01', amount: 4000000 });
+save('tb', { type: 'inkomst', month: '2026-01', amount: 0 });
+save('ta', { type: 'inkomst', month: '2026-02', amount: 0 });
+s = save('tb', { type: 'inkomst', month: '2026-02', amount: 2000000 });
+assert.deepEqual(s.summary.persons.map((p) => p.owed), [1200000, 600000]);
+assert.equal(s.summary.pot.in, 1800000);
+ok('owed = 30 % of each confirmed income');
+
+// Shared purchases paid with private cards
+save('ta', { type: 'utlagg', date: '2026-01-15', amount: 300000, store: 'ICA' });
+s = save('tb', { type: 'utlagg', date: '2026-02-03', amount: 600000, store: 'JYSK', items: [{ name: 'Täcke', price: 600000 }] });
+const [a, b] = s.summary.persons;
+assert.equal(s.summary.pot.spent, 900000);
+assert.equal(s.summary.pot.left, 900000);
+assert.deepEqual([a.share, b.share], [600000, 300000]);
+assert.deepEqual([a.balance, b.balance], [-300000, 300000]);
+assert.deepEqual([a.potHeld, b.potHeld], [600000, 300000]);
+assert.deepEqual(s.summary.settlement, { from: 'Alex', to: 'Kim', amount: 300000 });
+ok('costs split by contribution; Alex owes Kim 3 000 kr');
+
+assert.equal(inbox('Alex').title, 'Dags att swisha');
+assert.match(inbox('Alex').body, /Swisha 3 000 kr till Kim/);
+const settleNote = JSON.parse(store.SETTLE_NOTIFIED);
+assert.equal(settleNote.amount, 300000);
+ok('debtor gets a swish nudge above the threshold');
+
+// A small new expense does not nudge again
+const before = pushedTo('Alex');
+save('tb', { type: 'utlagg', date: '2026-02-04', amount: 1000, store: 'Kiosk' });
+assert.equal(pushedTo('Alex'), before + 1);
+assert.match(inbox('Alex').body, /utlägg 10 kr på Kiosk/);
+assert.deepEqual(JSON.parse(store.SETTLE_NOTIFIED), settleNote);
+ok('no repeated nudge for a small change');
+
+// Settling with Swish
+s = save('ta', { type: 'swish', to: 'Kim', amount: 300667 });
+assert.equal(s.summary.settlement, null);
+assert.equal(store.SETTLE_NOTIFIED, undefined);
+ok('swish settles the difference');
+
+// Confirming over a forecast keeps the same id
+s = save('ta', { type: 'inkomst', month: '2026-03', forecast: 3500000 });
+const forecastId = s.saved;
+assert.deepEqual(s.summary.forecast, [{ month: '2026-03', amount: 1050000 }]);
+s = save('ta', { type: 'inkomst', month: '2026-03', forecast: 3500000, amount: 3600000 });
+assert.equal(s.saved, forecastId);
+assert.equal(s.entries.filter((e) => e.type === 'inkomst' && e.person === 'Alex' && e.month === '2026-03').length, 1);
+ok('one income entry per person and month (upsert)');
+
+// Missing incomes and reminders
+s = call('tb', { action: 'state' });
+assert.deepEqual(s.summary.missing.filter((m) => m.person === 'Kim').map((m) => m.kind + ' ' + m.month), ['prognos 2026-03', 'prognos 2026-04']);
+assert.deepEqual(s.summary.missing.filter((m) => m.person === 'Alex').map((m) => m.kind + ' ' + m.month), ['prognos 2026-04']);
+const sB = pushedTo('Kim');
+ctx.daily();
+assert.equal(pushedTo('Kim'), sB + 1);
+assert.equal(inbox('Kim').title, 'Påminnelse');
+assert.match(inbox('Kim').body, /inkomstprognos för mars/);
+ctx.daily();
+assert.equal(pushedTo('Kim'), sB + 1);
+clock = new Date('2026-03-14T08:00:00Z');
+ctx.daily();
+assert.equal(pushedTo('Kim'), sB + 2);
+ok('daily reminder for missing forecast, at most every 3 days');
+
+clock = new Date('2026-04-02T08:00:00Z');
+s = call('tb', { action: 'state' });
+assert.ok(s.summary.missing.some((m) => m.person === 'Kim' && m.kind === 'bekräfta' && m.month === '2026-03'));
+ctx.daily();
+assert.match(inbox('Kim').body, /Bekräfta din inkomst för mars/);
+ok('unconfirmed past month asks for confirmation');
+
+// Editing and deleting
+const ica = s.entries.find((e) => e.store === 'ICA');
+s = save('tb', { id: ica.id, type: 'utlagg', date: '2026-01-15', amount: 350000, store: 'ICA Maxi' });
+assert.equal(s.entries.find((e) => e.id === ica.id).amount, 350000);
+assert.equal(s.entries.find((e) => e.id === ica.id).changedBy, 'Kim');
+assert.match(queued('Alex'), /ändrade utlägg 3 500 kr på ICA Maxi/);
+s = call('ta', { action: 'delete', id: ica.id });
+assert.ok(s.entries.find((e) => e.id === ica.id).deleted);
+assert.equal(s.summary.pot.spent, 601000);
+assert.equal(s.log[0].action, 'borttagen');
+assert.equal(s.log[1].action, 'ändrad');
+ok('edit and soft delete are logged and excluded from sums');
+
+// The sheet keeps months and amounts as text
+const header = sheets['Poster'][0];
+const row = sheets['Poster'].find((r) => r[1] === 'inkomst' && r[4] === '2026-01' && r[2] === 'Alex');
+assert.equal(row[header.indexOf('månad')], '2026-01');
+assert.equal(row[header.indexOf('belopp')], '40000.00');
+ok('sheet stores readable text (2026-01, 40000.00)');
+
+// Gaps when someone deletes a row in the sheet by hand
+sheets['Poster'].splice(3, 1);
+s = call('ta', { action: 'state' });
+assert.deepEqual(s.summary.gaps, [3]);
+ok('missing id is reported as a gap');
+
+// Validation
+for (const [entry, msg] of [
+  [{ type: 'utlagg', date: '2026-13-01', amount: 100 }, /datum/],
+  [{ type: 'utlagg', date: '2026-01-01', amount: 0 }, /belopp/],
+  [{ type: 'inkomst', month: '2026-01' }, /prognos eller faktisk/],
+  [{ type: 'swish', to: 'Alex', amount: 100 }, /mottagare/],
+  [{ type: 'procent', month: '2026-01', amount: 20000 }, /0–100/],
+  [{ type: 'hack' }, /posttyp/],
+]) {
+  const r = save('ta', entry);
+  assert.equal(r.ok, false);
+  assert.match(r.error, msg);
+}
+ok('invalid entries are rejected with a Swedish message');
+
+// Settings
+s = call('ta', { action: 'setSetting', key: 'namn:Kim', value: 'Kim' });
+assert.equal(s.people.find((p) => p.key === 'Kim').name, 'Kim');
+s = call('ta', { action: 'setSetting', key: 'swish:Kim', value: '070-123 45 67' });
+assert.equal(s.people.find((p) => p.key === 'Kim').swish, '0701234567');
+s = call('ta', { action: 'setSetting', key: 'tröskel', value: '250' });
+assert.equal(s.threshold, 25000);
+assert.equal(call('ta', { action: 'setSetting', key: 'TOKENS', value: 'x' }).ok, false);
+ok('settings: names, swish numbers, threshold; unknown keys refused');
+
+// Reminders trigger
+assert.equal(s.reminders, false);
+s = call('ta', { action: 'installReminders' });
+assert.equal(s.reminders, true);
+call('ta', { action: 'installReminders' });
+assert.equal(triggers.length, 1);
+ok('daily trigger installs once');
+
+// Splitting rounds to whole öre and adds up
+assert.deepEqual(ctx.Ledger.splitByWeight(100, [1, 1, 1]), [34, 33, 33]);
+assert.deepEqual(ctx.Ledger.splitByWeight(1000, [0, 0]), [500, 500]);
+assert.equal(ctx.kr(123456789), '1 234 567,89 kr');
+assert.equal(ctx.kr(-50000), '−500 kr');
+ok('rounding and formatting');
+
+// Each push fetches its own message, oldest first
+store.INBOX = JSON.stringify({});
+call('tb', { action: 'save', entry: { type: 'utlagg', date: '2026-04-01', amount: 100, store: 'A' } });
+call('tb', { action: 'save', entry: { type: 'utlagg', date: '2026-04-01', amount: 200, store: 'B' } });
+assert.match(call('ta', { action: 'inbox' }).message.body, /på A /);
+assert.match(call('ta', { action: 'inbox' }).message.body, /på B /);
+assert.equal(call('ta', { action: 'inbox' }).message.title, 'Ekonomi');
+ok('notification messages are queued, oldest first');
+
+// The dev test page's actions still work
+assert.equal(call('ta', { action: 'inbox' }).ok, true);
+assert.equal(call('ta', { action: 'testPush' }).ok, true);
+ok('dev page actions still answer');
+
+console.log('ALL OK');

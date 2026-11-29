@@ -6,3 +6,5 @@ node_modules/
 server.log
 tunnel.log
 receipts/
+.app-props.json
+.app-sheets.json

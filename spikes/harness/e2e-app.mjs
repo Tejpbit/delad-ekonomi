@@ -1,0 +1,179 @@
+// Clicks through the app as both people against the local server (node server.mjs 8793 --app,
+// started with empty .app-*.json) and saves a screenshot of each screen.
+// Usage: node e2e-app.mjs [base] [shotDir]
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const base = process.argv[2] || 'http://localhost:8793';
+const shots = process.argv[3] || path.join(process.env.TMPDIR || '/tmp', 'ekonomi-shots');
+fs.mkdirSync(shots, { recursive: true });
+const thisMonth = new Date().toISOString().slice(0, 7);
+const addMonths = (m, k) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + k, 1)).toISOString().slice(0, 7);
+const prev = addMonths(thisMonth, -1);
+const prev2 = addMonths(thisMonth, -2);
+const next = addMonths(thisMonth, 1);
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const errors = [];
+async function person(token) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on('response', (r) => { if (r.status() >= 400 && !/favicon\.ico$/.test(r.url())) errors.push(`${r.status()} ${r.url()}`); });
+  await page.goto(`${base}/#token=${token}`);
+  await page.waitForSelector('#tabs:not([hidden])');
+  return page;
+}
+let n = 0;
+async function shot(page, name) {
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(shots, `${String(++n).padStart(2, '0')}-${name}.png`), fullPage: true });
+}
+async function toastSays(page, re) {
+  await page.waitForFunction((src) => new RegExp(src).test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden, re.source);
+}
+const text = (page, sel) => page.textContent(sel);
+
+const a = await person('test-token-a');
+await shot(a, 'oversikt-tom');
+
+// Settings: percentage, names, swish numbers
+await a.click('a[data-tab="installningar"]');
+await a.click('#newPct');
+await a.fill('dialog input[name="pct"]', '30');
+await a.fill('dialog input[name="month"]', prev2);
+await a.click('dialog button:not([type])');
+await toastSays(a, /Procentsats sparad/);
+await a.fill('input[data-set="swish:Alex"]', '0701112233');
+await a.dispatchEvent('input[data-set="swish:Alex"]', 'change');
+await toastSays(a, /Sparat/);
+await a.fill('input[data-set="swish:Kim"]', '0704445566');
+await a.dispatchEvent('input[data-set="swish:Kim"]', 'change');
+await toastSays(a, /Sparat/);
+await shot(a, 'installningar');
+assert.match(await text(a, '#view'), /30 %/);
+
+// Incomes for Alex
+async function income(page, person, month, { forecast, amount }) {
+  await page.click('a[data-tab="inkomster"]');
+  await page.click(`.cell[data-p="${person}"][data-m="${month}"]`);
+  if (forecast !== undefined) await page.fill('dialog input[name="forecast"]', forecast);
+  if (amount !== undefined) await page.fill('dialog input[name="amount"]', amount);
+  await page.click('dialog button:not([type])');
+  await toastSays(page, /Inkomst bekräftad|Prognos sparad/);
+}
+await income(a, 'Alex', prev2, { amount: '40 000' });
+await income(a, 'Alex', prev, { amount: '0' });
+await income(a, 'Alex', thisMonth, { forecast: '35000' });
+await income(a, 'Alex', next, { forecast: '35000' });
+
+// Kim
+const b = await person('test-token-b');
+await income(b, 'Kim', prev2, { amount: '0' });
+await income(b, 'Kim', prev, { amount: '25000' });
+await b.click('a[data-tab="inkomster"]');
+await b.click(`.cell[data-p="Kim"][data-m="${thisMonth}"]`);
+await b.fill('dialog input[name="forecast"]', '20000');
+assert.match(await text(b, '#topot'), /30 % till potten: 6 000 kr/);
+await shot(b, 'inkomst-dialog');
+await b.click('dialog button:not([type])');
+await toastSays(b, /Prognos sparad/);
+await shot(b, 'inkomster');
+
+// Alex: manual expense
+await a.click('a[data-tab="ny"]');
+await a.click('[data-mode="manual"]');
+await a.fill('input[name="amount"]', '1 200,50');
+await a.fill('input[name="store"]', 'ICA Kvantum');
+await a.click('#addBody form button');
+await toastSays(a, /Utlägg 1 200,50 kr sparat/);
+
+// Kim: scan a receipt (fake Gemini), leave the candle out as private
+await b.click('a[data-tab="ny"]');
+await b.click('[data-mode="scan"]');
+const jpeg = await b.evaluate(() => {
+  const c = document.createElement('canvas');
+  c.width = 400; c.height = 600;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 600); g.fillStyle = '#000'; g.font = '20px monospace'; g.fillText('JYSK', 20, 40);
+  return c.toDataURL('image/jpeg').split(',')[1];
+}).then((s) => Buffer.from(s, 'base64'));
+await b.setInputFiles('#pick', { name: 'kvitto.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+await b.waitForSelector('#saveScan');
+assert.match(await text(b, '.check'), /✓ Varorna summerar till kvittots total 1 148,90 kr/);
+await b.click('label.item:has-text("Doftljus") input');
+assert.match(await text(b, '#saveScan'), /1 099 kr/);
+await shot(b, 'kvitto');
+await b.click('#saveScan');
+await toastSays(b, /Utlägg 1 099 kr sparat/);
+
+// Overview for both
+await a.click('#refresh');
+await a.waitForTimeout(300);
+await a.click('a[data-tab=""]');
+await shot(a, 'oversikt-alex');
+await b.click('a[data-tab=""]');
+await shot(b, 'oversikt-kim');
+
+// Owed: Alex 12 000, Kim 7 500; spent 2 299,50; Alex's share = 2299.50*12000/19500 = 1415.08
+const view = await text(a, '#view');
+assert.match(view, /Kvar i potten\s*17 200,50 kr/);
+assert.match(view, /Alex\s*10 584,92 kr/);
+assert.match(view, /Ingen swish behövs än/);
+
+// Below the default 500 kr threshold: no swish card yet. Lower the threshold to 100 kr.
+await a.click('a[data-tab="installningar"]');
+await a.fill('input[data-set="tröskel"]', '100');
+await a.dispatchEvent('input[data-set="tröskel"]', 'change');
+await toastSays(a, /Sparat/);
+// Alex put most into the pot, so his share of the purchases is larger: he owes Kim.
+await a.click('a[data-tab=""]');
+await a.waitForSelector('.card.hero');
+const aView = await text(a, '#view');
+assert.match(aView, /Du ska swisha\s*214,58 kr\s*till Kim/);
+const swishHref = await a.getAttribute('.card.hero a.btn', 'href');
+assert.match(decodeURIComponent(swishHref), /"payee":\{"value":"0704445566"\}.*"amount":\{"value":214\.58\}/);
+await shot(a, 'swisha');
+await b.click('#refresh');
+await b.waitForSelector('.card.hero');
+assert.match(await text(b, '#view'), /Alex ska swisha dig\s*214,58 kr/);
+await shot(b, 'fa-swish');
+await a.click('#paid');
+await a.click('dialog [data-yes]');
+await toastSays(a, /Swish registrerad/);
+assert.match(await text(a, '#view'), /Ni går jämnt ut/);
+await shot(a, 'jamnt');
+
+// History: edit and delete
+await a.click('#refresh');
+await a.waitForTimeout(300);
+await a.click('a[data-tab="historik"]');
+await a.click('.entry:has-text("ICA Kvantum")');
+await a.click('dialog [data-edit]');
+await a.fill('dialog input[name="amount"]', '1300');
+await a.click('dialog button:not([type])');
+await toastSays(a, /sparad/);
+await a.click('.entry:has-text("ICA Kvantum")');
+await shot(a, 'post');
+await a.click('dialog [data-del]');
+await a.click('dialog [data-yes]');
+await toastSays(a, /borttagen/);
+assert.equal(await a.locator('.entry.deleted').count(), 1);
+await shot(a, 'historik');
+
+// Notifications went to the other person for each change (recorded by the server)
+const pushes = await (await fetch(`${base}/_pushes`)).json();
+console.log(`pushes recorded: ${pushes.length}`);
+
+// Dev menu still opens the test page
+await a.click('a[data-tab="installningar"]');
+await a.click('a[href^="dev/"]');
+await a.waitForSelector('text=Ekonomi – testsida');
+await shot(a, 'dev');
+
+await browser.close();
+assert.deepEqual(errors, []);
+console.log(`ALL OK, ${n} screenshots in ${shots}`);

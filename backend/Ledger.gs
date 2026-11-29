@@ -1,0 +1,140 @@
+// Pure calculations over the ledger. Amounts are integers in öre.
+//
+// Model: each person owes the shared pot a fixed percentage of every confirmed income.
+// Shared purchases are paid with private cards and come out of the pot. The cost of
+// what the pot paid for is split in proportion to what each person put into the pot,
+// so both pay the same share of their income. A Swish between the two settles the
+// difference.
+var Ledger = (function () {
+  function monthOf(date) {
+    return String(date || '').slice(0, 7);
+  }
+
+  function addMonths(month, k) {
+    var y = Number(month.slice(0, 4));
+    var m = Number(month.slice(5, 7)) - 1 + k;
+    y += Math.floor(m / 12);
+    m = ((m % 12) + 12) % 12;
+    return y + '-' + (m < 9 ? '0' : '') + (m + 1);
+  }
+
+  function monthsBetween(from, to) {
+    var out = [];
+    for (var m = from; m <= to && out.length < 600; m = addMonths(m, 1)) out.push(m);
+    return out;
+  }
+
+  // Splits total over weights so the parts are whole öre and add up to total exactly.
+  function splitByWeight(total, weights) {
+    var sum = weights.reduce(function (a, b) { return a + b; }, 0);
+    if (sum <= 0) weights = weights.map(function () { return 1; });
+    sum = weights.reduce(function (a, b) { return a + b; }, 0);
+    var parts = weights.map(function (w) { return Math.floor((total * w) / sum); });
+    var rest = total - parts.reduce(function (a, b) { return a + b; }, 0);
+    for (var i = 0; rest > 0; i = (i + 1) % parts.length, rest--) parts[i] += 1;
+    return parts;
+  }
+
+  function compute(entries, people, today) {
+    var thisMonth = monthOf(today);
+    var live = entries.filter(function (e) { return !e.deleted; });
+
+    var pcts = live
+      .filter(function (e) { return e.type === 'procent' && e.month && e.amount !== null; })
+      .sort(function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : a.id - b.id; });
+    function pctFor(month) {
+      var p = null;
+      pcts.forEach(function (e) { if (e.month <= month) p = e.amount / 100; });
+      return p;
+    }
+
+    var per = {};
+    people.forEach(function (p) {
+      per[p] = { owed: 0, paid: 0, swishOut: 0, swishIn: 0, income: 0, confirmed: {}, forecast: {} };
+    });
+    var problems = [];
+    var forecastByMonth = {};
+
+    live.forEach(function (e) {
+      if (e.type === 'inkomst' && per[e.person]) {
+        var pct = pctFor(e.month);
+        if (e.amount !== null) {
+          per[e.person].confirmed[e.month] = true;
+          per[e.person].income += e.amount;
+          if (pct === null) problems.push({ kind: 'procent', id: e.id, text: 'Ingen procentsats gäller för ' + e.month });
+          else per[e.person].owed += Math.round((e.amount * pct) / 100);
+        } else if (e.forecast !== null) {
+          per[e.person].forecast[e.month] = true;
+          if (pct !== null && e.month >= thisMonth) {
+            forecastByMonth[e.month] = (forecastByMonth[e.month] || 0) + Math.round((e.forecast * pct) / 100);
+          }
+        }
+      } else if (e.type === 'utlagg' && per[e.person] && e.amount !== null) {
+        per[e.person].paid += e.amount;
+      } else if (e.type === 'swish' && per[e.from] && per[e.to] && e.amount !== null) {
+        per[e.from].swishOut += e.amount;
+        per[e.to].swishIn += e.amount;
+      }
+    });
+
+    var owedTotal = people.reduce(function (s, p) { return s + per[p].owed; }, 0);
+    var spentTotal = people.reduce(function (s, p) { return s + per[p].paid; }, 0);
+    var shares = splitByWeight(spentTotal, people.map(function (p) { return per[p].owed; }));
+
+    var persons = people.map(function (p, i) {
+      var x = per[p];
+      return {
+        key: p,
+        income: x.income,
+        owed: x.owed,
+        paid: x.paid,
+        share: shares[i],
+        swishOut: x.swishOut,
+        swishIn: x.swishIn,
+        balance: x.paid + x.swishOut - x.swishIn - shares[i],
+        potHeld: x.owed - shares[i],
+      };
+    });
+
+    var settlement = null;
+    if (persons.length === 2) {
+      var debtor = persons[0].balance < persons[1].balance ? persons[0] : persons[1];
+      var creditor = debtor === persons[0] ? persons[1] : persons[0];
+      var amount = Math.round((creditor.balance - debtor.balance) / 2);
+      if (amount > 0) settlement = { from: debtor.key, to: creditor.key, amount: amount };
+    }
+
+    var starts = live.map(function (e) { return e.month || monthOf(e.date); }).filter(Boolean).sort();
+    var start = starts.length ? starts[0] : thisMonth;
+    var missing = [];
+    people.forEach(function (p) {
+      monthsBetween(start, addMonths(thisMonth, -1)).forEach(function (m) {
+        if (!per[p].confirmed[m]) missing.push({ person: p, month: m, kind: 'bekräfta' });
+      });
+      [thisMonth, addMonths(thisMonth, 1)].forEach(function (m) {
+        if (!per[p].confirmed[m] && !per[p].forecast[m]) missing.push({ person: p, month: m, kind: 'prognos' });
+      });
+    });
+
+    var ids = entries.map(function (e) { return e.id; });
+    var maxId = ids.length ? Math.max.apply(null, ids) : 0;
+    var seen = {};
+    ids.forEach(function (id) { seen[id] = true; });
+    var gaps = [];
+    for (var id = 1; id <= maxId; id++) if (!seen[id]) gaps.push(id);
+
+    return {
+      month: thisMonth,
+      percent: pctFor(thisMonth),
+      pot: { in: owedTotal, spent: spentTotal, left: owedTotal - spentTotal },
+      persons: persons,
+      settlement: settlement,
+      forecast: Object.keys(forecastByMonth).sort().map(function (m) { return { month: m, amount: forecastByMonth[m] }; }),
+      missing: missing,
+      gaps: gaps,
+      problems: problems,
+    };
+  }
+
+  return { compute: compute, addMonths: addMonths, monthOf: monthOf, splitByWeight: splitByWeight };
+})();

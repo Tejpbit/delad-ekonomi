@@ -19,10 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # The app at the root, the spike test page under dev/.
+      - run: |
+          mkdir -p _site/dev
+          cp -R app/. _site/
+          cp -R spikes/pwa/. _site/dev/
       # Pages caches files for 10 minutes; versioned script URLs keep index.html and its scripts in step.
-      - run: sed -i "s/__VERSION__/${GITHUB_SHA::8}/g" spikes/pwa/index.html
+      - run: find _site -name '*.html' -o -name '*.js' | xargs sed -i "s/__VERSION__/${GITHUB_SHA::8}/g"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: spikes/pwa
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

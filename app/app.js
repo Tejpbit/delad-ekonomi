@@ -1,0 +1,784 @@
+import { itemsFromLines } from './receipt.js?v=__VERSION__';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const view = $('#view');
+
+const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
+const ICON = { utlagg: '🧾', inkomst: '💼', swish: '💸', procent: '％' };
+const TYPE_NAME = { utlagg: 'Utlägg', inkomst: 'Inkomst', swish: 'Swish', procent: 'Procentsats' };
+
+let S = null;
+let scanned = null;
+
+// ---------- storage ----------
+function load(key, fallback = '') {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch {}
+}
+
+const apiUrl = () => load('api', window.EKONOMI_API || location.origin + '/exec');
+const token = () => load('token');
+
+if (location.hash.startsWith('#token=')) {
+  store('token', decodeURIComponent(location.hash.slice(7)));
+  history.replaceState(null, '', location.pathname + '#/');
+}
+
+// ---------- formatting ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function kr(ore, { sign = false } = {}) {
+  if (ore === null || ore === undefined) return '–';
+  const neg = ore < 0;
+  const abs = Math.abs(ore);
+  const whole = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const dec = abs % 100;
+  return (neg ? '−' : sign && ore > 0 ? '+' : '') + whole + (dec ? ',' + String(dec).padStart(2, '0') : '') + ' kr';
+}
+
+function parseKr(text) {
+  const s = String(text ?? '').replace(/\s|kr/gi, '').replace(',', '.');
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+}
+
+const krInput = (ore) => (ore === null || ore === undefined ? '' : (ore / 100).toFixed(2).replace('.', ',').replace(/,00$/, ''));
+const monthName = (m, withYear = false) => MONTHS[Number(m.slice(5, 7)) - 1] + (withYear || m.slice(0, 4) !== S.today.slice(0, 4) ? ' ' + m.slice(0, 4) : '');
+const Month = (m) => monthName(m).replace(/^./, (c) => c.toUpperCase());
+function addMonths(m, k) {
+  const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + k, 1));
+  return d.toISOString().slice(0, 7);
+}
+const nameOf = (key) => S.people.find((p) => p.key === key)?.name || key;
+const other = () => S.people.find((p) => p.key !== S.me);
+const personClass = (key) => (S.people[0]?.key === key ? 'a' : 'b');
+function dateLabel(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${Number(d)} ${MONTHS[Number(m) - 1].slice(0, 3)}${y !== S.today.slice(0, 4) ? ' ' + y : ''}`;
+}
+
+// ---------- ui helpers ----------
+let toastTimer;
+function toast(text, bad = false) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.className = 'toast' + (bad ? ' bad' : '');
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), bad ? 6000 : 3000);
+}
+
+function dialog(html, bind) {
+  const d = document.createElement('dialog');
+  d.innerHTML = html;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  $$('[data-close]', d).forEach((b) => (b.onclick = () => d.close()));
+  bind?.(d);
+  d.showModal();
+  return d;
+}
+
+function confirmDialog(text, yes = 'Ja') {
+  return new Promise((resolve) => {
+    let answer = false;
+    const d = dialog(`<p>${esc(text)}</p><div class="actions"><button class="secondary" data-close>Avbryt</button><button data-yes>${esc(yes)}</button></div>`, (d) => {
+      $('[data-yes]', d).onclick = () => { answer = true; d.close(); };
+    });
+    d.addEventListener('close', () => resolve(answer));
+  });
+}
+
+// ---------- api ----------
+async function api(action, body = {}, timeoutMs = 60000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(apiUrl(), { method: 'POST', body: JSON.stringify({ action, token: token(), ...body }), signal: ctrl.signal });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Okänt fel');
+    return data;
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error(`Inget svar på ${timeoutMs / 1000} s. Försök igen.`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refresh(quiet = false) {
+  const btn = $('#refresh');
+  btn.innerHTML = '<span class="spinner"></span>';
+  try {
+    S = await api('state');
+    render();
+  } catch (err) {
+    if (!quiet) toast(err.message, true);
+    if (!S) renderLogin(err.message);
+  } finally {
+    btn.textContent = '⟳';
+  }
+}
+
+async function mutate(action, body, done) {
+  try {
+    S = await api(action, body);
+    render();
+    if (done) toast(done);
+    return true;
+  } catch (err) {
+    toast(err.message, true);
+    return false;
+  }
+}
+
+// ---------- routing ----------
+const route = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || '');
+
+function render() {
+  if (!S) return;
+  const r = route();
+  $('#tabs').hidden = false;
+  $$('#tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === r ? 'page' : 'false'));
+  const views = { '': overview, inkomster: incomes, ny: addExpense, historik: historyView, installningar: settings };
+  (views[r] || overview)();
+}
+
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+// ---------- login ----------
+function renderLogin(error) {
+  $('#tabs').hidden = true;
+  view.innerHTML = `
+    <div class="card">
+      <h2>Logga in</h2>
+      <p class="muted">Öppna din personliga länk, eller klistra in din kod här.</p>
+      ${error && token() ? `<p class="neg small">${esc(error)}</p>` : ''}
+      <label for="tok">Kod</label>
+      <input id="tok" autocomplete="off" value="${esc(token())}">
+      <div class="actions"><button id="go">Logga in</button></div>
+    </div>`;
+  $('#go').onclick = () => {
+    store('token', $('#tok').value.trim());
+    refresh();
+  };
+}
+
+// ---------- overview ----------
+function overview() {
+  const s = S.summary;
+  const set = s.settlement;
+  let settle;
+  if (set && set.amount >= S.threshold) {
+    const toP = S.people.find((p) => p.key === set.to);
+    if (set.from === S.me) {
+      settle = `
+        <div class="card hero">
+          <div class="muted">Du ska swisha</div>
+          <div class="big amount">${kr(set.amount)}</div>
+          <div>till ${esc(toP.name)}</div>
+          <div class="actions">
+            ${toP.swish ? `<a class="btn" href="${swishLink(toP.swish, set.amount)}">Öppna Swish</a>` : ''}
+            <button class="secondary" id="paid">Jag har swishat</button>
+          </div>
+          ${toP.swish ? '' : `<p class="small muted">Lägg in ${esc(toP.name)}s Swish-nummer under Inställningar för en direktlänk.</p>`}
+        </div>`;
+    } else {
+      settle = `
+        <div class="card hero">
+          <div class="muted">${esc(nameOf(set.from))} ska swisha dig</div>
+          <div class="big amount">${kr(set.amount)}</div>
+          <div class="actions"><button class="secondary" id="received">Jag har fått pengarna</button></div>
+        </div>`;
+    }
+  } else {
+    settle = `
+      <div class="card">
+        <h2>${set ? 'Ingen swish behövs än' : 'Ni går jämnt ut'}</h2>
+        <p class="muted small">${set ? `${esc(nameOf(set.from))} ligger ${kr(set.amount)} efter. Swish föreslås från ${kr(S.threshold)}.` : 'Ingen skillnad just nu.'}</p>
+      </div>`;
+  }
+
+  const held = s.persons.map((p) => Math.max(0, p.potHeld));
+  const heldSum = held.reduce((a, b) => a + b, 0) || 1;
+  const pot = `
+    <div class="card">
+      <div class="muted">Kvar i potten</div>
+      <div class="big amount">${kr(s.pot.left)}</div>
+      <div class="split">${held.map((h) => `<span style="width:${(100 * h) / heldSum}%"></span>`).join('')}</div>
+      <div class="legend">${s.persons.map((p) => `<span><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))} ${kr(p.potHeld)}</span>`).join('')}</div>
+      <div class="row" style="margin-top:8px"><span class="label">Insatt (${s.percent ?? '?'} % av inkomster)</span><span class="value">${kr(s.pot.in)}</span></div>
+      <div class="row"><span class="label">Använt</span><span class="value">${kr(s.pot.spent)}</span></div>
+    </div>`;
+
+  const alerts = [];
+  const mine = s.missing.filter((m) => m.person === S.me);
+  if (s.percent === null) alerts.push(`<strong>Ingen procentsats är satt.</strong> <a href="#/installningar">Lägg in hur många procent av inkomsten som går till potten.</a>`);
+  if (mine.length) alerts.push(`<strong>Inkomster saknas:</strong> ${mine.map((m) => `${monthName(m.month)} (${m.kind === 'bekräfta' ? 'bekräfta' : 'prognos'})`).join(', ')}. <a href="#/inkomster">Lägg in</a>`);
+  const theirs = s.missing.filter((m) => m.person !== S.me && m.kind === 'bekräfta');
+  if (theirs.length) alerts.push(`${esc(nameOf(theirs[0].person))} har inte bekräftat ${theirs.map((m) => monthName(m.month)).join(', ')}.`);
+  if (s.gaps.length) alerts.push(`<strong>Poster saknas i arket:</strong> #${s.gaps.join(', #')}. Någon kan ha tagit bort rader direkt i Google Sheets.`);
+  s.problems.forEach((p) => alerts.push(esc(p.text)));
+
+  const people = `
+    <div class="card">
+      <h2>Per person</h2>
+      <table class="months">
+        <tr><th></th>${s.persons.map((p) => `<th><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))}</th>`).join('')}</tr>
+        ${[
+          ['Inkomster', 'income'],
+          ['Till potten', 'owed'],
+          ['Har betalat', 'paid'],
+          ['Andel av köpen', 'share'],
+        ].map(([label, k]) => `<tr><td class="muted small">${label}</td>${s.persons.map((p) => `<td class="num">${kr(p[k])}</td>`).join('')}</tr>`).join('')}
+        <tr><td class="muted small">Swish netto</td>${s.persons.map((p) => `<td class="num">${kr(p.swishOut - p.swishIn, { sign: true })}</td>`).join('')}</tr>
+        <tr><td><strong>Saldo</strong></td>${s.persons.map((p) => `<td class="num"><strong class="${p.balance < 0 ? 'neg' : p.balance > 0 ? 'pos' : ''}">${kr(p.balance, { sign: true })}</strong></td>`).join('')}</tr>
+      </table>
+      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster.</p>
+    </div>`;
+
+  const forecast = s.forecast.length
+    ? `<div class="card"><h2>Väntat till potten</h2>${s.forecast.map((f) => `<div class="row"><span class="label">${Month(f.month)}</span><span class="value">${kr(f.amount)}</span></div>`).join('')}<p class="small muted">Enligt inkomstprognoserna.</p></div>`
+    : '';
+
+  const recent = S.entries.filter((e) => !e.deleted && e.type !== 'procent').sort((a, b) => b.id - a.id).slice(0, 5);
+
+  view.innerHTML = `
+    ${settle}
+    ${alerts.map((a) => `<div class="card warn small">${a}</div>`).join('')}
+    ${pot}
+    ${people}
+    ${forecast}
+    <div class="card"><h2>Senaste</h2>${recent.length ? `<ul class="list">${recent.map(entryRow).join('')}</ul>` : '<p class="empty">Inget inlagt än. Tryck ＋ för att lägga till ett köp.</p>'}
+      <div class="actions"><a class="btn secondary" href="#/historik">Visa allt</a></div></div>`;
+
+  bindEntryRows();
+  $('#paid')?.addEventListener('click', () => recordSwish(S.me, set.to, set.amount));
+  $('#received')?.addEventListener('click', () => recordSwish(set.from, S.me, set.amount));
+}
+
+function swishLink(number, ore) {
+  const data = { version: 1, payee: { value: number }, amount: { value: ore / 100 }, message: { value: 'Delad ekonomi', editable: true } };
+  return 'swish://payment?data=' + encodeURIComponent(JSON.stringify(data));
+}
+
+async function recordSwish(from, to, amount) {
+  const ok = await confirmDialog(`Registrera att ${from === S.me ? 'du' : nameOf(from)} swishat ${kr(amount)} till ${to === S.me ? 'dig' : nameOf(to)}?`, 'Registrera');
+  if (ok) mutate('save', { entry: { type: 'swish', from, to, amount, date: S.today } }, 'Swish registrerad');
+}
+
+// ---------- entries ----------
+function entryTitle(e) {
+  switch (e.type) {
+    case 'utlagg': return e.store || e.note || 'Utlägg';
+    case 'inkomst': return `Inkomst ${monthName(e.month)}`;
+    case 'swish': return `Swish ${nameOf(e.from)} → ${nameOf(e.to)}`;
+    case 'procent': return `Procentsats från ${monthName(e.month, true)}`;
+  }
+  return e.type;
+}
+
+function entrySub(e) {
+  const who = e.type === 'swish' || e.type === 'procent' ? nameOf(e.createdBy) : nameOf(e.person);
+  const when = e.type === 'inkomst' || e.type === 'procent' ? '' : dateLabel(e.date);
+  const status = e.type === 'inkomst' ? (e.amount !== null ? 'bekräftad' : 'prognos') : '';
+  return [`#${e.id}`, who, when, status, e.deleted ? 'borttagen' : ''].filter(Boolean).join(' · ');
+}
+
+function entryAmount(e) {
+  if (e.type === 'procent') return `${e.amount / 100} %`;
+  if (e.type === 'inkomst') return kr(e.amount ?? e.forecast);
+  return kr(e.amount);
+}
+
+const entryRow = (e) => `
+  <li class="entry${e.deleted ? ' deleted' : ''}" data-id="${e.id}">
+    <span class="ico">${ICON[e.type] || '•'}</span>
+    <span class="main"><span class="t">${esc(entryTitle(e))}</span><span class="s">${esc(entrySub(e))}</span></span>
+    <span class="amount">${entryAmount(e)}</span>
+  </li>`;
+
+function bindEntryRows() {
+  $$('.entry[data-id]').forEach((li) => (li.onclick = () => openEntry(Number(li.dataset.id))));
+}
+
+function openEntry(id) {
+  const e = S.entries.find((x) => x.id === id);
+  if (!e) return;
+  const items = Array.isArray(e.items) && e.items.length
+    ? `<h3>Varor från kvittot</h3><div class="items">${e.items.map((it) => `<div class="item${it.shared === false ? ' off' : ''}"><span class="name">${esc(it.name)}</span><span class="amount">${kr(it.price)}</span></div>`).join('')}</div>`
+    : '';
+  const rows = [
+    ['Typ', TYPE_NAME[e.type]],
+    e.type === 'utlagg' ? ['Betalare', nameOf(e.person)] : null,
+    e.type === 'inkomst' ? ['Person', nameOf(e.person)] : null,
+    e.type === 'inkomst' ? ['Prognos', kr(e.forecast)] : null,
+    e.type === 'inkomst' ? ['Faktisk', e.amount === null ? 'ej bekräftad' : kr(e.amount)] : null,
+    e.type !== 'inkomst' ? ['Belopp', entryAmount(e)] : null,
+    e.date ? ['Datum', e.date] : null,
+    e.note ? ['Beskrivning', e.note] : null,
+    ['Skapad', `${nameOf(e.createdBy)} ${dateLabel(e.createdAt)}`],
+    e.changedAt ? ['Ändrad', `${nameOf(e.changedBy)} ${dateLabel(e.changedAt)}`] : null,
+  ].filter(Boolean);
+  dialog(`
+    <h2>${ICON[e.type]} ${esc(entryTitle(e))}</h2>
+    <p class="muted small">#${e.id}${e.deleted ? ' · borttagen' : ''}</p>
+    ${rows.map(([k, v]) => `<div class="row"><span class="label">${k}</span><span class="value">${esc(v)}</span></div>`).join('')}
+    ${items}
+    <div class="actions">
+      ${e.deleted ? '' : '<button class="danger" data-del>Ta bort</button><button class="secondary" data-edit>Ändra</button>'}
+      <button data-close>Stäng</button>
+    </div>`, (d) => {
+    $('[data-del]', d)?.addEventListener('click', async () => {
+      d.close();
+      if (await confirmDialog(`Ta bort #${e.id}? Posten finns kvar i historiken men räknas inte längre.`, 'Ta bort')) {
+        mutate('delete', { id: e.id }, `#${e.id} borttagen`);
+      }
+    });
+    $('[data-edit]', d)?.addEventListener('click', () => {
+      d.close();
+      if (e.type === 'inkomst') incomeDialog(e.person, e.month);
+      else if (e.type === 'procent') percentDialog(e);
+      else entryForm(e);
+    });
+  });
+}
+
+function personOptions(selected) {
+  return S.people.map((p) => `<option value="${esc(p.key)}"${p.key === selected ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+}
+
+function entryForm(e) {
+  const isSwish = e.type === 'swish';
+  dialog(`
+    <h2>Ändra ${TYPE_NAME[e.type].toLowerCase()} #${e.id}</h2>
+    <form>
+      ${isSwish
+        ? `<div class="grid2"><div><label>Från</label><select name="from">${personOptions(e.from)}</select></div><div><label>Till</label><select name="to">${personOptions(e.to)}</select></div></div>`
+        : `<label>Betalare</label><select name="person">${personOptions(e.person)}</select>
+           <label>Butik / vad</label><input name="store" value="${esc(e.store)}">`}
+      <div class="grid2">
+        <div><label>Belopp (kr)</label><input name="amount" inputmode="decimal" value="${krInput(e.amount)}" required></div>
+        <div><label>Datum</label><input name="date" type="date" value="${esc(e.date)}" required></div>
+      </div>
+      ${isSwish ? '' : `<label>Beskrivning</label><input name="note" value="${esc(e.note)}">`}
+      <div class="actions"><button type="button" class="secondary" data-close>Avbryt</button><button>Spara</button></div>
+    </form>`, (d) => {
+    $('form', d).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = Object.fromEntries(new FormData(ev.target));
+      const amount = parseKr(f.amount);
+      if (!amount) return toast('Ange ett belopp', true);
+      const entry = { ...e, ...f, amount };
+      if (await mutate('save', { entry }, `#${e.id} sparad`)) d.close();
+    };
+  });
+}
+
+// ---------- incomes ----------
+function incomes() {
+  const s = S.summary;
+  const incomeEntries = S.entries.filter((e) => e.type === 'inkomst' && !e.deleted);
+  const months = incomeEntries.map((e) => e.month).sort();
+  const first = months[0] && months[0] < addMonths(s.month, -3) ? months[0] : addMonths(s.month, -3);
+  const last = addMonths(s.month, 3);
+  const list = [];
+  for (let m = last; m >= first; m = addMonths(m, -1)) list.push(m);
+  const find = (p, m) => incomeEntries.find((e) => e.person === p && e.month === m);
+  const due = new Set(s.missing.map((x) => `${x.person}|${x.month}`));
+
+  view.innerHTML = `
+    <div class="card">
+      <h2>Inkomster</h2>
+      <p class="muted small">Lägg in prognoser för de månader ni vet, och bekräfta beloppet när pengarna kommit. ${s.percent !== null ? `${s.percent} % av varje bekräftad inkomst går till potten.` : ''}</p>
+      <table class="months">
+        <tr><th></th>${S.people.map((p) => `<th><i class="dot ${personClass(p.key)}"></i>${esc(p.name)}</th>`).join('')}</tr>
+        ${list.map((m) => `<tr><td class="m${m === s.month ? ' now' : ''}">${Month(m)}</td>${S.people.map((p) => {
+          const e = find(p.key, m);
+          const cls = e?.amount != null ? 'confirmed' : e?.forecast != null ? 'forecast' : 'missing';
+          const label = e?.amount != null ? kr(e.amount) : e?.forecast != null ? kr(e.forecast) : 'Lägg in';
+          const k = e?.amount != null ? 'bekräftad ✓' : e?.forecast != null ? 'prognos' : due.has(`${p.key}|${m}`) ? 'saknas' : '';
+          return `<td><button class="cell ${cls}${due.has(`${p.key}|${m}`) ? ' due' : ''}" data-p="${esc(p.key)}" data-m="${m}"><span class="k">${k}</span>${label}</button></td>`;
+        }).join('')}</tr>`).join('')}
+      </table>
+      <div class="actions"><button class="secondary" id="older">Visa äldre månader</button></div>
+    </div>`;
+  $$('.cell').forEach((b) => (b.onclick = () => incomeDialog(b.dataset.p, b.dataset.m)));
+  $('#older').onclick = () => {
+    const m = prompt('Från vilken månad? (ÅÅÅÅ-MM)', addMonths(first, -6));
+    if (/^\d{4}-\d{2}$/.test(m || '')) incomeDialog(S.me, m);
+  };
+}
+
+function incomeDialog(person, month) {
+  const e = S.entries.find((x) => x.type === 'inkomst' && !x.deleted && x.person === person && x.month === month);
+  const pct = S.summary.percent;
+  dialog(`
+    <h2>${Month(month)}</h2>
+    <p class="muted small">Inkomst för ${esc(nameOf(person))}${e ? ` · #${e.id}` : ''}</p>
+    <form>
+      <label>Prognos (kr)</label>
+      <input name="forecast" inputmode="decimal" value="${krInput(e?.forecast)}" placeholder="Vad du tror att du får">
+      <label>Faktisk inkomst (kr)</label>
+      <input name="amount" inputmode="decimal" value="${krInput(e?.amount)}" placeholder="Fyll i när pengarna kommit, även 0">
+      <p class="small muted" id="topot"></p>
+      <div class="actions">
+        ${e ? '<button type="button" class="danger" data-del>Ta bort</button>' : ''}
+        <button type="button" class="secondary" data-close>Avbryt</button><button>Spara</button>
+      </div>
+    </form>`, (d) => {
+    const form = $('form', d);
+    const update = () => {
+      const a = parseKr(form.amount.value);
+      const f = parseKr(form.forecast.value);
+      const base = a ?? f;
+      $('#topot', d).textContent = pct !== null && base !== null && !Number.isNaN(base) ? `${pct} % till potten: ${kr(Math.round((base * pct) / 100))}${a === null ? ' (när den bekräftats)' : ''}` : '';
+    };
+    form.oninput = update;
+    update();
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const amount = parseKr(form.amount.value);
+      const forecast = parseKr(form.forecast.value);
+      if (Number.isNaN(amount) || Number.isNaN(forecast)) return toast('Ogiltigt belopp', true);
+      if (amount === null && forecast === null) return toast('Fyll i prognos eller faktisk inkomst', true);
+      if (await mutate('save', { entry: { type: 'inkomst', person, month, amount, forecast } }, amount !== null ? 'Inkomst bekräftad' : 'Prognos sparad')) d.close();
+    };
+    $('[data-del]', d)?.addEventListener('click', async () => {
+      d.close();
+      if (await confirmDialog(`Ta bort inkomsten för ${monthName(month)}?`, 'Ta bort')) mutate('delete', { id: e.id }, 'Borttagen');
+    });
+  });
+}
+
+// ---------- add expense ----------
+let addMode = 'scan';
+
+function addExpense() {
+  const tabs = [['scan', 'Skanna kvitto'], ['manual', 'Skriv in'], ['swish', 'Swish']];
+  view.innerHTML = `
+    <div class="seg" role="group">${tabs.map(([k, t]) => `<button data-mode="${k}" aria-pressed="${addMode === k}">${t}</button>`).join('')}</div>
+    <div id="addBody"></div>`;
+  $$('[data-mode]').forEach((b) => (b.onclick = () => { addMode = b.dataset.mode; addExpense(); }));
+  ({ scan: scanForm, manual: manualForm, swish: swishForm })[addMode]($('#addBody'));
+}
+
+function scanForm(root) {
+  root.innerHTML = `
+    <div class="card">
+      <h2>Kvitto</h2>
+      <p class="muted small">Bilden skickas till Googles AI-tjänst Gemini, som läser av varor och priser. På gratisnivån får Google använda innehållet för att förbättra sina tjänster, så fota bara kvittot.</p>
+      <div class="actions">
+        <label class="btn" for="cam" style="margin:0;color:var(--accent-ink)">📷 Ta kort</label>
+        <label class="btn secondary" for="pick" style="margin:0">Välj bild</label>
+      </div>
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+      <input type="file" id="pick" accept="image/*" hidden>
+      <p id="scanStatus" class="small muted"></p>
+      <img id="preview" class="preview" hidden alt="">
+    </div>
+    <div id="scanResult"></div>`;
+  $('#cam').onchange = onReceipt;
+  $('#pick').onchange = onReceipt;
+  if (scanned) renderScan();
+}
+
+async function downscale(file, max) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k);
+  c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+async function onReceipt(ev) {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  scanned = null;
+  $('#scanResult').innerHTML = '';
+  const st = $('#scanStatus');
+  st.innerHTML = '<span class="spinner"></span> Läser kvittot…';
+  const t0 = performance.now();
+  try {
+    const dataUrl = await downscale(file, 1600);
+    $('#preview').src = dataUrl;
+    $('#preview').hidden = false;
+    const r = await api('scanReceipt', { image: dataUrl.split(',')[1], mime: 'image/jpeg' }, 90000);
+    const { items, total } = itemsFromLines(r.receipt.lines);
+    scanned = {
+      store: r.receipt.store || '',
+      date: /^\d{4}-\d{2}-\d{2}$/.test(r.receipt.date || '') ? r.receipt.date : S.today,
+      items: items.map((it) => ({ name: it.name, price: it.price, discount: it.discount, pant: it.pant, uncertain: it.uncertain, shared: true })),
+      total,
+      lines: r.receipt.lines,
+      secs: ((performance.now() - t0) / 1000).toFixed(1),
+    };
+    st.textContent = `Läst på ${scanned.secs} s.`;
+    renderScan();
+  } catch (err) {
+    st.textContent = '';
+    toast('Kunde inte läsa kvittot: ' + err.message, true);
+  }
+}
+
+function renderScan() {
+  const sc = scanned;
+  const root = $('#scanResult');
+  if (!sc || !root) return;
+  if (!sc.items.length) {
+    root.innerHTML = `<div class="card"><p>Hittade inga varor på bilden. Fota kvittot rakt ovanifrån, eller skriv in beloppet under "Skriv in".</p></div>`;
+    return;
+  }
+  const all = sc.items.reduce((s, i) => s + i.price, 0);
+  const shared = sc.items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
+  const matches = sc.total !== null && all === sc.total;
+  root.innerHTML = `
+    <div class="card">
+      <h2>Vad var gemensamt?</h2>
+      <p class="muted small">Bocka ur det som var privat.</p>
+      <div class="items">${sc.items.map((it, i) => `
+        <label class="item${it.shared ? '' : ' off'}"><input type="checkbox" data-i="${i}"${it.shared ? ' checked' : ''}>
+          <span class="name">${esc(it.name)}${it.discount || it.pant || it.uncertain ? `<small>${[it.discount ? `rabatt ${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? '⚠ osäker, kontrollera' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
+          <span class="amount">${kr(it.price)}</span></label>`).join('')}</div>
+      <div class="sum"><span>Gemensamt</span><span class="amount">${kr(shared)}</span></div>
+      <p class="check ${matches ? 'ok' : 'bad'}">${matches ? `✓ Varorna summerar till kvittots total ${kr(sc.total)}` : `⚠ Varorna blir ${kr(all)} men kvittots total är ${sc.total === null ? 'okänd' : kr(sc.total)}. Kontrollera beloppen.`}</p>
+      <div class="actions"><button class="secondary" id="allOn">Alla</button><button class="secondary" id="allOff">Inga</button></div>
+      <div class="grid2">
+        <div><label>Butik</label><input id="sStore" value="${esc(sc.store)}"></div>
+        <div><label>Datum</label><input id="sDate" type="date" value="${esc(sc.date)}"></div>
+      </div>
+      <label>Betalare</label><select id="sPayer">${personOptions(S.me)}</select>
+      <div class="actions"><button id="saveScan" ${shared ? '' : 'disabled'}>Spara utlägg ${kr(shared)}</button></div>
+      <details><summary class="small muted">Kvittots rader enligt Gemini</summary><pre class="lines">${esc(sc.lines.map((l) => `${l.type.padEnd(12)} ${l.amount == null ? ''.padStart(9) : String(l.amount).padStart(9)}  ${l.text}`).join('\n'))}</pre></details>
+    </div>`;
+  $$('input[data-i]', root).forEach((c) => (c.onchange = () => { sc.items[c.dataset.i].shared = c.checked; renderScan(); }));
+  $('#allOn').onclick = () => { sc.items.forEach((i) => (i.shared = true)); renderScan(); };
+  $('#allOff').onclick = () => { sc.items.forEach((i) => (i.shared = false)); renderScan(); };
+  $('#sStore').oninput = (e) => (sc.store = e.target.value);
+  $('#sDate').oninput = (e) => (sc.date = e.target.value);
+  $('#saveScan').onclick = async () => {
+    const entry = {
+      type: 'utlagg', person: $('#sPayer').value, date: sc.date, store: sc.store, amount: shared,
+      items: sc.items.map((i) => ({ name: i.name, price: i.price, shared: i.shared })),
+      note: sc.items.some((i) => !i.shared) ? `Kvitto ${kr(all)}, varav gemensamt ${kr(shared)}` : '',
+    };
+    if (await mutate('save', { entry }, `Utlägg ${kr(shared)} sparat`)) {
+      scanned = null;
+      location.hash = '#/';
+    }
+  };
+}
+
+function manualForm(root) {
+  root.innerHTML = `
+    <div class="card">
+      <h2>Gemensamt köp</h2>
+      <form>
+        <label>Belopp (kr)</label><input name="amount" inputmode="decimal" required placeholder="0">
+        <label>Butik / vad</label><input name="store" placeholder="t.ex. ICA, el, hyra">
+        <div class="grid2">
+          <div><label>Datum</label><input name="date" type="date" value="${S.today}" required></div>
+          <div><label>Betalare</label><select name="person">${personOptions(S.me)}</select></div>
+        </div>
+        <label>Beskrivning</label><input name="note">
+        <div class="actions"><button>Spara utlägg</button></div>
+      </form>
+    </div>`;
+  $('form', root).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const amount = parseKr(f.amount);
+    if (!amount) return toast('Ange ett belopp', true);
+    if (await mutate('save', { entry: { type: 'utlagg', ...f, amount } }, `Utlägg ${kr(amount)} sparat`)) location.hash = '#/';
+  };
+}
+
+function swishForm(root) {
+  const o = other();
+  root.innerHTML = `
+    <div class="card">
+      <h2>Registrera en swish</h2>
+      <p class="muted small">När ni har swishat varandra för att gå jämnt ut.</p>
+      <form>
+        <div class="grid2">
+          <div><label>Från</label><select name="from">${personOptions(S.me)}</select></div>
+          <div><label>Till</label><select name="to">${personOptions(o?.key)}</select></div>
+        </div>
+        <div class="grid2">
+          <div><label>Belopp (kr)</label><input name="amount" inputmode="decimal" required value="${S.summary.settlement ? krInput(S.summary.settlement.amount) : ''}"></div>
+          <div><label>Datum</label><input name="date" type="date" value="${S.today}" required></div>
+        </div>
+        <div class="actions"><button>Spara swish</button></div>
+      </form>
+    </div>`;
+  $('form', root).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const amount = parseKr(f.amount);
+    if (!amount) return toast('Ange ett belopp', true);
+    if (await mutate('save', { entry: { type: 'swish', ...f, amount } }, 'Swish registrerad')) location.hash = '#/';
+  };
+}
+
+// ---------- history ----------
+let historyFilter = 'alla';
+
+function historyView() {
+  const filters = [['alla', 'Alla'], ['utlagg', 'Utlägg'], ['inkomst', 'Inkomster'], ['swish', 'Swish']];
+  const list = S.entries
+    .filter((e) => historyFilter === 'alla' || e.type === historyFilter)
+    .sort((a, b) => b.id - a.id);
+  view.innerHTML = `
+    <div class="seg" role="group">${filters.map(([k, t]) => `<button data-f="${k}" aria-pressed="${historyFilter === k}">${t}</button>`).join('')}</div>
+    <div class="card">${list.length ? `<ul class="list">${list.map(entryRow).join('')}</ul>` : '<p class="empty">Inga poster.</p>'}</div>
+    <div class="card">
+      <h2>Ändringslogg</h2>
+      <p class="muted small">Allt som lagts till, ändrats eller tagits bort. Hela loggen finns i fliken "Logg" i Google-arket.</p>
+      ${S.log.length ? S.log.slice(0, 40).map((l) => `<div class="row small"><span class="label">${dateLabel(l.at)} ${new Date(l.at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}</span><span class="value">${esc(nameOf(l.person))} · ${esc(l.action)}${l.id ? ` #${l.id}` : ''}</span></div>`).join('') : '<p class="empty">Tom.</p>'}
+    </div>`;
+  $$('[data-f]').forEach((b) => (b.onclick = () => { historyFilter = b.dataset.f; historyView(); }));
+  bindEntryRows();
+}
+
+// ---------- settings ----------
+function settings() {
+  const pcts = S.entries.filter((e) => e.type === 'procent' && !e.deleted).sort((a, b) => (a.month < b.month ? 1 : -1));
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window;
+  view.innerHTML = `
+    <div class="card">
+      <h2>Notiser</h2>
+      <p class="small">${S.push ? '✓ Notiser är på för minst en av dina enheter.' : 'Notiser är av.'}</p>
+      ${pushSupported ? '' : '<p class="small muted">Den här webbläsaren stöder inte notiser. På iPhone: lägg till appen på hemskärmen först och öppna den därifrån.</p>'}
+      <div class="actions">${pushSupported ? `<button id="push">${S.push ? 'Slå på för den här enheten igen' : 'Slå på notiser'}</button>` : ''}</div>
+      <p class="small muted">Du får en notis när ${esc(other()?.name || 'den andra')} lägger in något, när det är dags att swisha, och påminnelser om inkomster.</p>
+      <p class="small">${S.reminders ? '✓ Dagliga påminnelser kl. 9 är aktiva.' : 'Dagliga påminnelser är inte aktiverade.'}</p>
+      ${S.reminders ? '' : '<div class="actions"><button class="secondary" id="reminders">Aktivera påminnelser</button></div>'}
+    </div>
+
+    <div class="card">
+      <h2>Procentsats</h2>
+      <p class="small">Just nu: <strong>${S.summary.percent ?? '–'} %</strong> av varje inkomst går till potten.</p>
+      ${pcts.map((p) => `<div class="row small"><span class="label">Från ${monthName(p.month, true)}</span><span class="value">${p.amount / 100} % <button class="link" data-pid="${p.id}">ändra</button></span></div>`).join('')}
+      <div class="actions"><button class="secondary" id="newPct">Ny procentsats</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Personer</h2>
+      ${S.people.map((p) => `
+        <h3><i class="dot ${personClass(p.key)}"></i>${esc(p.name)}${p.key === S.me ? ' (du)' : ''}</h3>
+        <div class="grid2">
+          <div><label>Namn</label><input data-set="namn:${esc(p.key)}" value="${esc(p.name)}"></div>
+          <div><label>Swish-nummer</label><input data-set="swish:${esc(p.key)}" inputmode="tel" value="${esc(p.swish)}" placeholder="07…"></div>
+        </div>`).join('')}
+    </div>
+
+    <div class="card">
+      <h2>Swish</h2>
+      <label>Föreslå swish när skillnaden är minst (kr)</label>
+      <input data-set="tröskel" inputmode="decimal" value="${krInput(S.threshold)}">
+    </div>
+
+    <div class="card">
+      <h2>Utvecklarmeny</h2>
+      <p class="small muted">Inloggad som ${esc(nameOf(S.me))}.</p>
+      <div class="actions">
+        <a class="btn secondary" href="dev/#token=${encodeURIComponent(token())}">Testsida</a>
+        <button class="secondary" id="logout">Logga ut</button>
+      </div>
+    </div>`;
+
+  $$('[data-set]').forEach((inp) => (inp.onchange = () => {
+    const key = inp.dataset.set;
+    const value = key === 'tröskel' ? String((parseKr(inp.value) ?? 0) / 100) : inp.value;
+    mutate('setSetting', { key, value }, 'Sparat');
+  }));
+  $('#push')?.addEventListener('click', enablePush);
+  $('#reminders')?.addEventListener('click', () => mutate('installReminders', {}, 'Påminnelser aktiverade'));
+  $('#newPct').onclick = () => percentDialog(null);
+  $$('[data-pid]').forEach((b) => (b.onclick = () => percentDialog(S.entries.find((e) => e.id === Number(b.dataset.pid)))));
+  $('#logout').onclick = async () => {
+    if (await confirmDialog('Logga ut på den här enheten? Du behöver din länk eller kod för att logga in igen.', 'Logga ut')) {
+      store('token', '');
+      S = null;
+      renderLogin();
+    }
+  };
+}
+
+function percentDialog(e) {
+  dialog(`
+    <h2>${e ? 'Ändra procentsats' : 'Ny procentsats'}</h2>
+    <form>
+      <div class="grid2">
+        <div><label>Procent</label><input name="pct" inputmode="decimal" required value="${e ? e.amount / 100 : ''}"></div>
+        <div><label>Gäller från</label><input name="month" type="month" required value="${e ? e.month : S.summary.month}"></div>
+      </div>
+      <p class="small muted">Gäller inkomster från och med den månaden. Tidigare månader räknas med den sats som gällde då.</p>
+      <div class="actions">${e ? '<button type="button" class="danger" data-del>Ta bort</button>' : ''}<button type="button" class="secondary" data-close>Avbryt</button><button>Spara</button></div>
+    </form>`, (d) => {
+    $('form', d).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = Object.fromEntries(new FormData(ev.target));
+      const pct = Number(String(f.pct).replace(',', '.'));
+      if (!(pct >= 0 && pct <= 100)) return toast('Procent måste vara 0–100', true);
+      const entry = { ...(e || {}), type: 'procent', month: f.month, amount: Math.round(pct * 100) };
+      if (await mutate('save', { entry }, 'Procentsats sparad')) d.close();
+    };
+    $('[data-del]', d)?.addEventListener('click', async () => {
+      d.close();
+      if (await confirmDialog('Ta bort den här procentsatsen?', 'Ta bort')) mutate('delete', { id: e.id }, 'Borttagen');
+    });
+  });
+}
+
+// ---------- push ----------
+function b64urlToBytes(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+async function saveSwConfig() {
+  const cache = await caches.open('config');
+  await cache.put('/config', new Response(JSON.stringify({ api: apiUrl(), token: token() })));
+}
+
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Notiser är inte tillåtna i webbläsaren');
+    await saveSwConfig();
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(S.vapidPublicKey) });
+    await api('subscribe', { subscription: sub.toJSON() });
+    await refresh(true);
+    toast('Notiser påslagna');
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+// ---------- start ----------
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(() => token() && saveSwConfig()).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'push') refresh(true); });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) refresh(true); });
+$('#refresh').onclick = () => refresh();
+
+if (token()) {
+  view.innerHTML = '<p class="empty"><span class="spinner"></span> Hämtar…</p>';
+  refresh();
+} else {
+  renderLogin();
+}

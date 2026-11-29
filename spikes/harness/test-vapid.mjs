@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createAppsScript } from './appsscript-shim.mjs';
 
-const dir = path.join(import.meta.dirname, '..', 'apps-script');
+const dir = path.join(import.meta.dirname, '..', '..', 'backend');
 const { ctx } = createAppsScript({ dir });
 const WebPush = ctx.WebPush;
 
