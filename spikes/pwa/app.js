@@ -123,8 +123,57 @@ swishLinks();
 // ---------- 3. Receipt (Gemini via Apps Script) ----------
 const kr = (v) => v.toFixed(2).replace('.', ',');
 
+const ore = (v) => Math.round(v * 100);
+
+// Gemini returns the receipt's lines as printed and only classifies them.
+// Receipts print discount, deposit and quantity lines directly under their item,
+// so each such line belongs to the nearest item line above it.
+function itemsFromLines(lines) {
+  const items = [];
+  let current = null;
+  let total = null;
+  const own = (l, price) => items.push({ name: l.text, price, discount: 0, pant: 0, uncertain: !!l.uncertain, shared: true });
+  for (const l of lines) {
+    const amount = l.amount == null ? null : ore(l.amount);
+    switch (l.type) {
+      case 'vara':
+        current = { name: l.text, price: amount ?? 0, discount: 0, pant: 0, uncertain: !!l.uncertain, needsAmount: amount === null, shared: true };
+        items.push(current);
+        break;
+      case 'annat':
+        if (amount !== null && current && current.needsAmount) {
+          current.price = amount;
+          current.needsAmount = false;
+        }
+        break;
+      case 'rabatt':
+        if (amount === null) break;
+        if (current) { current.price -= Math.abs(amount); current.discount += Math.abs(amount); }
+        else own(l, -Math.abs(amount));
+        break;
+      case 'kvittorabatt':
+        if (amount !== null) own(l, -Math.abs(amount));
+        break;
+      case 'pant':
+        if (amount === null) break;
+        if (current) { current.price += amount; current.pant += amount; }
+        else own(l, amount);
+        break;
+      case 'avrundning':
+        if (amount !== null) own(l, amount);
+        break;
+      case 'total':
+        if (total === null && amount !== null) total = amount;
+        current = null;
+        break;
+    }
+  }
+  for (const it of items) if (it.needsAmount) it.uncertain = true;
+  return { items, total };
+}
+
 function renderItems(receipt) {
-  const items = receipt.items.map((it) => ({ ...it, shared: true }));
+  const { items, total } = itemsFromLines(receipt.lines);
   const box = $('items');
   box.innerHTML = '';
   items.forEach((it) => {
@@ -132,22 +181,27 @@ function renderItems(receipt) {
     row.className = 'item';
     row.innerHTML = '<input type="checkbox" checked><span class="name"></span><span class="price"></span>';
     const extra = [];
-    if (it.quantity && it.quantity !== 1) extra.push(`${it.quantity} st/kg`);
-    if (it.discount) extra.push(`rabatt ${kr(it.discount)}`);
-    if (it.kind === 'pant') extra.push('pant');
+    if (it.discount) extra.push(`rabatt ${kr(it.discount / 100)}`);
+    if (it.pant) extra.push(`inkl. pant ${kr(it.pant / 100)}`);
     if (it.uncertain) extra.push('⚠ osäker');
     row.querySelector('.name').textContent = it.name + (extra.length ? ` (${extra.join(', ')})` : '');
-    row.querySelector('.price').textContent = kr(it.price);
+    row.querySelector('.price').textContent = kr(it.price / 100);
     row.querySelector('input').onchange = (e) => { it.shared = e.target.checked; sum(); };
     box.append(row);
   });
   function sum() {
     const shared = items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
     const all = items.reduce((s, i) => s + i.price, 0);
-    const ok = Math.abs(all - receipt.total) < 0.005;
-    $('total').textContent = `Gemensamt: ${kr(shared)} kr · Varor totalt: ${kr(all)} kr · Kvittots total: ${kr(receipt.total)} kr ` + (ok ? '✓' : '⚠ stämmer inte');
+    const check = total === null ? '(ingen total hittad)' : all === total ? '✓' : `⚠ skiljer ${kr((all - total) / 100)} kr`;
+    $('total').textContent = `Gemensamt: ${kr(shared / 100)} kr · Varor totalt: ${kr(all / 100)} kr · Kvittots total: ${total === null ? '?' : kr(total / 100)} kr ${check}`;
   }
   sum();
+}
+
+function renderLines(lines) {
+  $('raw').textContent = lines
+    .map((l) => `${l.type.padEnd(12)} ${l.amount == null ? ''.padStart(9) : kr(l.amount).padStart(9)}${l.uncertain ? ' ⚠' : '  '}  ${l.text}`)
+    .join('\n');
 }
 
 async function downscale(file, max) {
@@ -175,7 +229,7 @@ $('receipt').onchange = async (e) => {
     const r = await api({ action: 'scanReceipt', image: dataUrl.split(',')[1], mime: 'image/jpeg' });
     if (!r.ok) throw new Error(r.error);
     st.textContent = `Klart på ${((performance.now() - t0) / 1000).toFixed(1)} s med ${r.model}` + (r.receipt.store ? ` · ${r.receipt.store}` : '') + (r.receipt.date ? ` ${r.receipt.date}` : '');
-    $('raw').textContent = JSON.stringify(r.receipt, null, 2);
+    renderLines(r.receipt.lines);
     renderItems(r.receipt);
   } catch (err) {
     st.textContent = 'Fel: ' + err.message;

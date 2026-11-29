@@ -80,17 +80,20 @@ function doPost(e) {
 
 var RECEIPT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
+// Gemini only transcribes and classifies lines; all arithmetic happens in the app.
 var RECEIPT_PROMPT = [
-  'Du läser ett svenskt kassakvitto. Returnera varje köpt rad som ett item.',
-  '- price: radens slutliga belopp i kronor efter rabatter, som tal (punkt som decimaltecken).',
-  '- Mellanslag eller punkt kan vara tusentalsavgränsare: "1 249,00" är 1249.00.',
-  '- Rabattrader (rabatt, erbjudande, -5,00, "2 för 30" osv.) blir inte egna items: dra av dem från varan de gäller och lägg rabattens belopp som positivt tal i discount.',
-  '- Pant är ett eget item med kind "pant". Vanliga varor har kind "vara".',
-  '- quantity: antal eller vikt om det står (t.ex. 2 eller 0.512), annars 1.',
-  '- name: varans namn som på kvittot, utan pris och antal.',
-  '- total: beloppet att betala enligt kvittot.',
-  '- Hoppa över moms, betalsätt, växel, kortnummer och bonusinformation.',
-  '- Om något är oläsligt, gissa inte: sätt uncertain till true på den raden.',
+  'Skriv av det här svenska kassakvittot rad för rad, uppifrån och ner. Räkna ingenting och slå inte ihop rader.',
+  '- text: radens text exakt som den står.',
+  '- amount: beloppet som står på just den raden som tal, med tecken som det står (-5,00 blir -5). Mellanslag och punkt mellan tusental tas bort: "1 249,00" blir 1249. null om raden saknar belopp.',
+  '- type:',
+  '  vara: en köpt vara (även om beloppet står på raden under).',
+  '  rabatt: rabatt, erbjudande, avdrag eller kupong som gäller varan ovanför.',
+  '  kvittorabatt: rabatt som gäller hela köpet (t.ex. bonuscheck, medlemsrabatt på totalen).',
+  '  pant: pant.',
+  '  avrundning: öresavrundning.',
+  '  total: att betala/totalt/summa.',
+  '  annat: allt annat, t.ex. rubriker, antal-/viktrader ("2 st x 34,90"), moms, betalsätt, bonus.',
+  '- Om något är oläsligt: skriv det du ser och sätt uncertain till true.',
 ].join('\n');
 
 var RECEIPT_SCHEMA = {
@@ -98,24 +101,21 @@ var RECEIPT_SCHEMA = {
   properties: {
     store: { type: 'STRING' },
     date: { type: 'STRING' },
-    total: { type: 'NUMBER' },
-    items: {
+    lines: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
         properties: {
-          name: { type: 'STRING' },
-          kind: { type: 'STRING', enum: ['vara', 'pant'] },
-          quantity: { type: 'NUMBER' },
-          price: { type: 'NUMBER' },
-          discount: { type: 'NUMBER' },
+          text: { type: 'STRING' },
+          amount: { type: 'NUMBER', nullable: true },
+          type: { type: 'STRING', enum: ['vara', 'rabatt', 'kvittorabatt', 'pant', 'avrundning', 'total', 'annat'] },
           uncertain: { type: 'BOOLEAN' },
         },
-        required: ['name', 'kind', 'price'],
+        required: ['text', 'type', 'amount'],
       },
     },
   },
-  required: ['items', 'total'],
+  required: ['lines'],
 };
 
 function geminiModels() {
@@ -129,7 +129,7 @@ function geminiModels() {
     .filter(function (n) { return /flash/.test(n); });
 }
 
-// Tries the better model first and falls back when its (small) free daily quota is used up.
+// Tries the better model first and falls back when its small free quota is used up or it is overloaded.
 function scanReceipt(imageBase64, mime) {
   var key = props().getProperty('GEMINI_KEY');
   if (!key) return { ok: false, error: 'Ingen Gemini-nyckel är inlagd' };
@@ -154,7 +154,7 @@ function scanReceipt(imageBase64, mime) {
       return { ok: true, model: model, ms: Date.now() - t0, receipt: JSON.parse(text) };
     }
     errors.push(model + ': ' + code + ' ' + res.getContentText().slice(0, 200));
-    if (code !== 429 && code !== 404) break;
+    if (code === 400 || code === 401 || code === 403) break;
   }
   return { ok: false, error: errors.join(' | ') };
 }
