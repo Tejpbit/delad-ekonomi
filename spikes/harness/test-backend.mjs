@@ -193,6 +193,43 @@ assert.equal(ctx.kr(123456789), '1 234 567,89 kr');
 assert.equal(ctx.kr(-50000), '−500 kr');
 ok('rounding and formatting');
 
+// Fixed monthly income: counts as confirmed, can be overridden per month, can end
+{
+  const g = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), now: () => new Date('2026-06-15T08:00:00Z'), fetchStub: () => ({ status: 201, body: '' }) });
+  g.store.TOKENS = JSON.stringify({ ta: 'Alex', tb: 'Kim' });
+  const c = (t, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
+  c('ta', { action: 'save', entry: { type: 'procent', month: '2026-01', amount: 2000 } });
+  let r = c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-03', amount: 3000000 } });
+  assert.equal(r.ok, true, r.error);
+  const ruleId = r.saved;
+  const alex = (st) => st.summary.persons.find((p) => p.key === 'Alex');
+  // March..June confirmed at 30 000 → 4 × 6 000 owed
+  assert.equal(alex(r).income, 12000000);
+  assert.equal(alex(r).owed, 2400000);
+  assert.deepEqual(r.summary.missing.filter((m) => m.person === 'Alex'), []);
+  assert.deepEqual(r.summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05', '2026-06']);
+  assert.equal(r.summary.forecast.find((f) => f.month === '2026-07').amount, 600000);
+  // Holiday pay in May overrides that month only
+  r = c('ta', { action: 'save', entry: { type: 'inkomst', month: '2026-05', amount: 4500000 } });
+  assert.equal(alex(r).income, 13500000);
+  // A forecast alone does not replace the fixed income for a past month
+  r = c('ta', { action: 'save', entry: { type: 'inkomst', month: '2026-04', forecast: 1000000 } });
+  assert.equal(alex(r).income, 13500000);
+  // End the rule in April: May (explicit) stays, June disappears and becomes missing
+  r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '2026-04', amount: 3000000 } });
+  assert.equal(alex(r).income, 3000000 * 2 + 4500000);
+  assert.ok(r.summary.missing.some((m) => m.person === 'Alex' && m.month === '2026-06'));
+  assert.equal(r.summary.forecast.some((f) => f.month === '2026-07'), false);
+  // The daily reminder leaves fixed months alone
+  r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '', amount: 3000000 } });
+  assert.equal(r.summary.missing.filter((m) => m.person === 'Alex').length, 0);
+  assert.equal(c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-05', endMonth: '2026-04', amount: 1 } }).ok, false);
+  // Older sheets get the new column header
+  assert.equal(g.sheets['Poster'][0].at(-1), 'slutmånad');
+  assert.equal(g.sheets['Poster'].find((row) => row[0] === String(ruleId))[17], '');
+  ok('fixed monthly income: confirmed, overridable, can end, no reminders');
+}
+
 // Each push fetches its own message, oldest first
 store.INBOX = JSON.stringify({});
 call('tb', { action: 'save', entry: { type: 'utlagg', date: '2026-04-01', amount: 100, store: 'A' } });

@@ -25,6 +25,7 @@ var Store = (function () {
     ['changedAt', 'ändrad', 'text'],
     ['changedBy', 'ändrad av', 'text'],
     ['deleted', 'borttagen', 'text'],
+    ['endMonth', 'slutmånad', 'text'],
   ];
   var LOG_COLUMNS = ['tid', 'person', 'handling', 'id', 'före', 'efter'];
 
@@ -40,8 +41,16 @@ var Store = (function () {
     return sh;
   }
 
+  // Columns are only ever appended, so an older sheet just needs the new headers.
   function entrySheet() {
-    return sheet(ENTRY_SHEET, COLUMNS.map(function (c) { return c[1]; }));
+    var headers = COLUMNS.map(function (c) { return c[1]; });
+    var sh = sheet(ENTRY_SHEET, headers);
+    var current = sh.getRange(1, 1, 1, headers.length).getValues()[0];
+    if (current.join('|') !== headers.join('|')) {
+      sh.getRange(1, 1, 1000, headers.length).setNumberFormat('@');
+      sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    }
+    return sh;
   }
 
   function toCell(kind, v) {

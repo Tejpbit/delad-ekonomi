@@ -5,8 +5,8 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const view = $('#view');
 
 const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
-const ICON = { utlagg: '🧾', inkomst: '💼', swish: '💸', procent: '％' };
-const TYPE_NAME = { utlagg: 'Utlägg', inkomst: 'Inkomst', swish: 'Swish', procent: 'Procentsats' };
+const ICON = { utlagg: '🧾', inkomst: '💼', aterkommande: '🔁', swish: '💸', procent: '％' };
+const TYPE_NAME = { utlagg: 'Utlägg', inkomst: 'Inkomst', aterkommande: 'Fast inkomst', swish: 'Swish', procent: 'Procentsats' };
 
 let S = null;
 let scanned = null;
@@ -278,6 +278,7 @@ function entryTitle(e) {
   switch (e.type) {
     case 'utlagg': return e.store || e.note || 'Utlägg';
     case 'inkomst': return `Inkomst ${monthName(e.month)}`;
+    case 'aterkommande': return 'Fast inkomst';
     case 'swish': return `Swish ${nameOf(e.from)} → ${nameOf(e.to)}`;
     case 'procent': return `Procentsats från ${monthName(e.month, true)}`;
   }
@@ -286,14 +287,15 @@ function entryTitle(e) {
 
 function entrySub(e) {
   const who = e.type === 'swish' || e.type === 'procent' ? nameOf(e.createdBy) : nameOf(e.person);
-  const when = e.type === 'inkomst' || e.type === 'procent' ? '' : dateLabel(e.date);
-  const status = e.type === 'inkomst' ? (e.amount !== null ? 'bekräftad' : 'prognos') : '';
+  const when = e.type === 'inkomst' || e.type === 'procent' || e.type === 'aterkommande' ? '' : dateLabel(e.date);
+  const status = e.type === 'inkomst' ? (e.amount !== null ? 'bekräftad' : 'prognos') : e.type === 'aterkommande' ? `${monthName(e.month)} – ${e.endMonth ? monthName(e.endMonth) : 'tills vidare'}` : '';
   return [`#${e.id}`, who, when, status, e.deleted ? 'borttagen' : ''].filter(Boolean).join(' · ');
 }
 
 function entryAmount(e) {
   if (e.type === 'procent') return `${e.amount / 100} %`;
   if (e.type === 'inkomst') return kr(e.amount ?? e.forecast);
+  if (e.type === 'aterkommande') return kr(e.amount) + '/mån';
   return kr(e.amount);
 }
 
@@ -317,7 +319,8 @@ function openEntry(id) {
   const rows = [
     ['Typ', TYPE_NAME[e.type]],
     e.type === 'utlagg' ? ['Betalare', nameOf(e.person)] : null,
-    e.type === 'inkomst' ? ['Person', nameOf(e.person)] : null,
+    e.type === 'inkomst' || e.type === 'aterkommande' ? ['Person', nameOf(e.person)] : null,
+    e.type === 'aterkommande' ? ['Period', `${monthName(e.month, true)} – ${e.endMonth ? monthName(e.endMonth, true) : 'tills vidare'}`] : null,
     e.type === 'inkomst' ? ['Prognos', kr(e.forecast)] : null,
     e.type === 'inkomst' ? ['Faktisk', e.amount === null ? 'ej bekräftad' : kr(e.amount)] : null,
     e.type !== 'inkomst' ? ['Belopp', entryAmount(e)] : null,
@@ -344,6 +347,7 @@ function openEntry(id) {
     $('[data-edit]', d)?.addEventListener('click', () => {
       d.close();
       if (e.type === 'inkomst') incomeDialog(e.person, e.month);
+      else if (e.type === 'aterkommande') fixedDialog(e);
       else if (e.type === 'procent') percentDialog(e);
       else entryForm(e);
     });
@@ -391,9 +395,17 @@ function incomes() {
   const list = [];
   for (let m = last; m >= first; m = addMonths(m, -1)) list.push(m);
   const find = (p, m) => incomeEntries.find((e) => e.person === p && e.month === m);
+  const fixedAt = (p, m) => s.fixed.find((f) => f.person === p && f.month === m);
   const due = new Set(s.missing.map((x) => `${x.person}|${x.month}`));
+  const rules = S.entries.filter((e) => e.type === 'aterkommande' && !e.deleted).sort((a, b) => (a.month < b.month ? 1 : -1));
 
   view.innerHTML = `
+    <div class="card">
+      <h2>Fast inkomst</h2>
+      <p class="muted small">För lön som är densamma varje månad. Månaderna räknas som bekräftade automatiskt, och du kan skriva över en enskild månad om beloppet blev annorlunda.</p>
+      ${rules.length ? `<ul class="list">${rules.map(entryRow).join('')}</ul>` : ''}
+      <div class="actions"><button class="secondary" id="newFixed">Lägg till fast inkomst</button></div>
+    </div>
     <div class="card">
       <h2>Inkomster</h2>
       <p class="muted small">Lägg in prognoser för de månader ni vet, och bekräfta beloppet när pengarna kommit. ${s.percent !== null ? `${s.percent} % av varje bekräftad inkomst går till potten.` : ''}</p>
@@ -401,15 +413,18 @@ function incomes() {
         <tr><th></th>${S.people.map((p) => `<th><i class="dot ${personClass(p.key)}"></i>${esc(p.name)}</th>`).join('')}</tr>
         ${list.map((m) => `<tr><td class="m${m === s.month ? ' now' : ''}">${Month(m)}</td>${S.people.map((p) => {
           const e = find(p.key, m);
-          const cls = e?.amount != null ? 'confirmed' : e?.forecast != null ? 'forecast' : 'missing';
-          const label = e?.amount != null ? kr(e.amount) : e?.forecast != null ? kr(e.forecast) : 'Lägg in';
-          const k = e?.amount != null ? 'bekräftad ✓' : e?.forecast != null ? 'prognos' : due.has(`${p.key}|${m}`) ? 'saknas' : '';
+          const f = e?.amount != null ? null : fixedAt(p.key, m);
+          const cls = e?.amount != null || f?.confirmed ? 'confirmed' : e?.forecast != null || f ? 'forecast' : 'missing';
+          const label = e?.amount != null ? kr(e.amount) : f?.confirmed ? kr(f.amount) : e?.forecast != null ? kr(e.forecast) : f ? kr(f.amount) : 'Lägg in';
+          const k = e?.amount != null ? 'bekräftad ✓' : f?.confirmed ? 'fast ✓' : e?.forecast != null ? 'prognos' : f ? 'fast' : due.has(`${p.key}|${m}`) ? 'saknas' : '';
           return `<td><button class="cell ${cls}${due.has(`${p.key}|${m}`) ? ' due' : ''}" data-p="${esc(p.key)}" data-m="${m}"><span class="k">${k}</span>${label}</button></td>`;
         }).join('')}</tr>`).join('')}
       </table>
       <div class="actions"><button class="secondary" id="older">Visa äldre månader</button></div>
     </div>`;
   $$('.cell').forEach((b) => (b.onclick = () => incomeDialog(b.dataset.p, b.dataset.m)));
+  $('#newFixed').onclick = () => fixedDialog(null);
+  bindEntryRows();
   $('#older').onclick = () => {
     const m = prompt('Från vilken månad? (ÅÅÅÅ-MM)', addMonths(first, -6));
     if (/^\d{4}-\d{2}$/.test(m || '')) incomeDialog(S.me, m);
@@ -418,10 +433,12 @@ function incomes() {
 
 function incomeDialog(person, month) {
   const e = S.entries.find((x) => x.type === 'inkomst' && !x.deleted && x.person === person && x.month === month);
+  const rule = S.entries.find((r) => r.type === 'aterkommande' && !r.deleted && r.person === person && r.month <= month && (!r.endMonth || r.endMonth >= month));
   const pct = S.summary.percent;
   dialog(`
     <h2>${Month(month)}</h2>
     <p class="muted small">Inkomst för ${esc(nameOf(person))}${e ? ` · #${e.id}` : ''}</p>
+    ${rule ? `<p class="small card warn" style="margin:8px 0">Fast inkomst ${kr(rule.amount)} gäller den här månaden${month <= S.summary.month ? ' och räknas som bekräftad' : ''}. Fyll bara i faktisk inkomst om beloppet blev annorlunda.</p>` : ''}
     <form>
       <label>Prognos (kr)</label>
       <input name="forecast" inputmode="decimal" value="${krInput(e?.forecast)}" placeholder="Vad du tror att du får">
@@ -453,6 +470,38 @@ function incomeDialog(person, month) {
     $('[data-del]', d)?.addEventListener('click', async () => {
       d.close();
       if (await confirmDialog(`Ta bort inkomsten för ${monthName(month)}?`, 'Ta bort')) mutate('delete', { id: e.id }, 'Borttagen');
+    });
+  });
+}
+
+function fixedDialog(e) {
+  dialog(`
+    <h2>${e ? 'Ändra fast inkomst' : 'Fast inkomst'}</h2>
+    <form>
+      <label>Person</label><select name="person">${personOptions(e?.person || S.me)}</select>
+      <label>Belopp per månad (kr)</label><input name="amount" inputmode="decimal" required value="${krInput(e?.amount)}">
+      <div class="grid2">
+        <div><label>Från månad</label><input name="month" type="month" required value="${e?.month || S.summary.month}"></div>
+        <div><label>Till och med</label><input name="endMonth" type="month" value="${e?.endMonth || ''}"></div>
+      </div>
+      <p class="small muted">Lämna "Till och med" tom om den gäller tills vidare. Byter du jobb: sätt en slutmånad här och lägg till en ny fast inkomst.</p>
+      <div class="actions">
+        ${e ? '<button type="button" class="danger" data-del>Ta bort</button>' : ''}
+        <button type="button" class="secondary" data-close>Avbryt</button><button>Spara</button>
+      </div>
+    </form>`, (d) => {
+    $('form', d).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = Object.fromEntries(new FormData(ev.target));
+      const amount = parseKr(f.amount);
+      if (amount === null || Number.isNaN(amount)) return toast('Ange ett belopp', true);
+      const entry = { ...(e || {}), type: 'aterkommande', person: f.person, month: f.month, endMonth: f.endMonth, amount };
+      if (await mutate('save', { entry }, 'Fast inkomst sparad')) d.close();
+    };
+    $('[data-del]', d)?.addEventListener('click', async () => {
+      d.close();
+      const msg = 'Ta bort den fasta inkomsten? Månaderna den täckte räknas då som saknade, om du inte lagt in dem själv. Vill du bara sluta från en viss månad: sätt "Till och med" i stället.';
+      if (await confirmDialog(msg, 'Ta bort')) mutate('delete', { id: e.id }, 'Borttagen');
     });
   });
 }

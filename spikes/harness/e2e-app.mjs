@@ -164,6 +164,21 @@ await toastSays(a, /borttagen/);
 assert.equal(await a.locator('.entry.deleted').count(), 1);
 await shot(a, 'historik');
 
+// Fixed monthly income: this month becomes confirmed, next month shows as fixed forecast
+await a.click('a[data-tab="inkomster"]');
+await a.click('#newFixed');
+await a.fill('dialog input[name="amount"]', '30 000');
+await a.fill('dialog input[name="month"]', thisMonth);
+await a.click('dialog button:not([type])');
+await toastSays(a, /Fast inkomst sparad/);
+assert.match(await text(a, `.cell[data-p="Alex"][data-m="${thisMonth}"]`), /fast ✓\s*30 000 kr/);
+assert.match(await text(a, `.cell[data-p="Alex"][data-m="${addMonths(thisMonth, 2)}"]`), /fast\s*30 000 kr/);
+await a.click(`.cell[data-p="Alex"][data-m="${thisMonth}"]`);
+assert.match(await text(a, 'dialog'), /Fast inkomst 30 000 kr gäller den här månaden och räknas som bekräftad/);
+await shot(a, 'fast-inkomst-dialog');
+await a.click('dialog [data-close]');
+await shot(a, 'fast-inkomst');
+
 // Notifications went to the other person for each change (recorded by the server)
 const pushes = await (await fetch(`${base}/_pushes`)).json();
 console.log(`pushes recorded: ${pushes.length}`);

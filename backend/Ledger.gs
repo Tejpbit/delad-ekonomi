@@ -55,6 +55,37 @@ var Ledger = (function () {
     var problems = [];
     var forecastByMonth = {};
 
+    // A fixed monthly income counts as confirmed for every month it covers up to this
+    // month, unless that month has its own confirmed amount; later months get it as a
+    // forecast. Overlapping rules: the one starting latest wins.
+    var rules = live
+      .filter(function (e) { return e.type === 'aterkommande' && per[e.person] && e.month && e.amount !== null; })
+      .sort(function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : a.id - b.id; });
+    var explicit = {};
+    live.forEach(function (e) {
+      if (e.type === 'inkomst') explicit[e.person + '|' + e.month] = e;
+    });
+    var fixedFor = {};
+    var fixedMonths = [];
+    var horizon = addMonths(thisMonth, 12);
+    rules.forEach(function (r) {
+      var end = r.endMonth && r.endMonth < horizon ? r.endMonth : horizon;
+      monthsBetween(r.month, end).forEach(function (m) { fixedFor[r.person + '|' + m] = r; });
+    });
+    Object.keys(fixedFor).forEach(function (key) {
+      var r = fixedFor[key];
+      var m = key.slice(key.indexOf('|') + 1);
+      var e = explicit[key];
+      if (e && e.amount !== null) return;
+      var virtual = null;
+      if (m <= thisMonth) virtual = { type: 'inkomst', person: r.person, month: m, amount: r.amount, forecast: null, fixed: r.id };
+      else if (!e || e.forecast === null) virtual = { type: 'inkomst', person: r.person, month: m, amount: null, forecast: r.amount, fixed: r.id };
+      if (virtual) {
+        live.push(virtual);
+        fixedMonths.push({ person: r.person, month: m, rule: r.id, amount: r.amount, confirmed: m <= thisMonth });
+      }
+    });
+
     live.forEach(function (e) {
       if (e.type === 'inkomst' && per[e.person]) {
         var pct = pctFor(e.month);
@@ -65,6 +96,7 @@ var Ledger = (function () {
           else per[e.person].owed += Math.round((e.amount * pct) / 100);
         } else if (e.forecast !== null) {
           per[e.person].forecast[e.month] = true;
+          if (e.fixed && e.month > addMonths(thisMonth, 6)) return;
           if (pct !== null && e.month >= thisMonth) {
             forecastByMonth[e.month] = (forecastByMonth[e.month] || 0) + Math.round((e.forecast * pct) / 100);
           }
@@ -104,7 +136,8 @@ var Ledger = (function () {
       if (amount > 0) settlement = { from: debtor.key, to: creditor.key, amount: amount };
     }
 
-    var starts = live.map(function (e) { return e.month || monthOf(e.date); }).filter(Boolean).sort();
+    var starts = live.filter(function (e) { return !e.fixed && e.type !== 'aterkommande' && e.type !== 'procent'; })
+      .map(function (e) { return e.month || monthOf(e.date); }).filter(Boolean).sort();
     var start = starts.length ? starts[0] : thisMonth;
     var missing = [];
     people.forEach(function (p) {
@@ -133,6 +166,7 @@ var Ledger = (function () {
       missing: missing,
       gaps: gaps,
       problems: problems,
+      fixed: fixedMonths,
     };
   }
 

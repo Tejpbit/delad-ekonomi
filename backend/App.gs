@@ -2,7 +2,7 @@
 // Every write runs under a script lock, is logged in the "Logg" sheet and tells the
 // other person with a push notification.
 
-var TYPES = ['inkomst', 'utlagg', 'swish', 'procent'];
+var TYPES = ['inkomst', 'aterkommande', 'utlagg', 'swish', 'procent'];
 var DEFAULT_THRESHOLD = 50000;
 
 function people() {
@@ -106,7 +106,7 @@ function cleanEntry(input, existing, user) {
   var e = {
     type: type,
     person: '', date: '', month: '', amount: null, forecast: null,
-    store: '', note: String(input.note || '').slice(0, 500), items: null, from: '', to: '',
+    store: '', note: String(input.note || '').slice(0, 500), items: null, from: '', to: '', endMonth: '',
   };
   if (type === 'inkomst') {
     e.person = String(input.person || user);
@@ -117,6 +117,15 @@ function cleanEntry(input, existing, user) {
     if (!isMonth(e.month)) throw new Error('Ogiltig månad');
     if (e.amount === null && e.forecast === null) throw new Error('Ange prognos eller faktisk inkomst');
     if ((e.amount !== null && e.amount < 0) || (e.forecast !== null && e.forecast < 0)) throw new Error('Inkomst kan inte vara negativ');
+  } else if (type === 'aterkommande') {
+    e.person = String(input.person || user);
+    e.month = String(input.month || '');
+    e.endMonth = String(input.endMonth || '');
+    e.amount = money(input.amount);
+    if (ps.indexOf(e.person) < 0) throw new Error('Okänd person');
+    if (!isMonth(e.month)) throw new Error('Ogiltig startmånad');
+    if (e.endMonth && (!isMonth(e.endMonth) || e.endMonth < e.month)) throw new Error('Slutmånaden måste vara samma eller efter startmånaden');
+    if (e.amount === null || e.amount < 0) throw new Error('Ange ett belopp per månad');
   } else if (type === 'utlagg') {
     e.person = String(input.person || user);
     e.date = String(input.date || today());
@@ -149,6 +158,8 @@ function describe(e, settings) {
       return e.amount !== null
         ? 'inkomst för ' + e.month + ': ' + kr(e.amount)
         : 'inkomstprognos för ' + e.month + ': ' + kr(e.forecast);
+    case 'aterkommande':
+      return 'fast inkomst ' + kr(e.amount) + '/mån från ' + e.month + (e.endMonth ? ' till ' + e.endMonth : '');
     case 'utlagg':
       return 'utlägg ' + kr(e.amount) + (e.store ? ' på ' + e.store : '');
     case 'swish':
