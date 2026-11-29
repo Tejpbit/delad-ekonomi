@@ -397,7 +397,7 @@ function renderIntro() {
   if (step === 'how') {
     view.innerHTML = introCard('Så funkar det', `
       <ol class="steps">
-        <li>Ni sätter båda in <strong>samma procent av varje inkomst</strong> i en gemensam pott. Tjänar någon inget en månad sätter den inte in något den månaden.</li>
+        <li>Ni sätter båda in <strong>samma procent av varje inkomst efter skatt</strong>, alltså det som kommer in på kontot, i en gemensam pott. Tjänar någon inget en månad sätter den inte in något den månaden.</li>
         <li>Det ni sätter in blir <strong>en gemensam pott som ni båda handlar från</strong>. Gemensamma köp betalar ni med era egna kort och lägger in här, så dras de från potten.</li>
         <li>Appen håller koll på hur mycket var och en har betalat. När skillnaden mellan er blir större än <strong>en gräns ni bestämmer tillsammans</strong> (nu ${kr(S.threshold)}, ändras under Inställningar) föreslår appen att <strong>den som ligger efter swishar</strong> mellanskillnaden.</li>
       </ol>`, { skip: false });
@@ -427,7 +427,7 @@ function renderIntro() {
            <button type="button" data-kind="fast" aria-pressed="true">Samma varje månad</button>
            <button type="button" data-kind="ojamn" aria-pressed="false">Varierar</button>
          </div>
-         <label for="introIncome" id="introIncomeLabel">Lön per månad (kr)</label>
+         <label for="introIncome" id="introIncomeLabel">Lön efter skatt per månad (kr)</label>
          <input id="introIncome" inputmode="decimal" placeholder="t.ex. 30 000">
          <p class="small muted" id="introIncomeHelp">Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.</p>`,
       { next: has ? 'Nästa' : 'Spara och fortsätt' });
@@ -435,7 +435,7 @@ function renderIntro() {
     $$('[data-kind]').forEach((b) => (b.onclick = () => {
       kind = b.dataset.kind;
       $$('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      $('#introIncomeLabel').textContent = kind === 'fast' ? 'Lön per månad (kr)' : `Ungefär hur mycket får du i ${monthName(s.month)}? (kr)`;
+      $('#introIncomeLabel').textContent = kind === 'fast' ? 'Lön efter skatt per månad (kr)' : `Ungefär hur mycket får du i ${monthName(s.month)}, efter skatt? (kr)`;
       $('#introIncomeHelp').textContent = kind === 'fast'
         ? 'Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.'
         : 'Det här blir en prognos. När pengarna kommit bekräftar du beloppet under Inkomster, och appen påminner dig om det.';
@@ -803,7 +803,7 @@ function incomes() {
     </div>
     <div class="section-head"><h2>Per månad</h2></div>
     <div class="card" style="padding:12px 10px">
-      <p class="muted small" style="margin:0 6px 10px">Lägg in en prognos för de månader du vet, och bekräfta beloppet när pengarna kommit.</p>
+      <p class="muted small" style="margin:0 6px 10px">Lägg in en prognos för de månader du vet, och bekräfta beloppet när pengarna kommit. Skriv alltid beloppet efter skatt, det som kommer in på kontot.</p>
       <table class="months">
         <tr><th></th>${S.people.map((p) => `<th><i class="dot ${personClass(p.key)}"></i>${esc(p.name)}</th>`).join('')}</tr>
         ${list.map((m) => `<tr><td class="m${m === s.month ? ' now' : ''}">${Month(m)}${m === s.month ? '<small>nu</small>' : ''}</td>${S.people.map((p) => {
@@ -836,9 +836,9 @@ function incomeDialog(person, month) {
     <p class="muted small">Inkomst för ${esc(nameOf(person))}${e ? ` · #${e.id}` : ''}</p>
     ${rule ? `<p class="small card warn" style="margin:8px 0">Fast inkomst ${kr(rule.amount)} gäller den här månaden${month <= S.summary.month ? ' och räknas som bekräftad' : ''}. Fyll bara i faktisk inkomst om beloppet blev annorlunda.</p>` : ''}
     <form>
-      <label>Prognos (kr)</label>
+      <label>Prognos efter skatt (kr)</label>
       <input name="forecast" inputmode="decimal" value="${krInput(e?.forecast)}" placeholder="Vad du tror att du får">
-      <label>Faktisk inkomst (kr)</label>
+      <label>Faktisk inkomst efter skatt (kr)</label>
       <input name="amount" inputmode="decimal" value="${krInput(e?.amount)}" placeholder="Fyll i när pengarna kommit, även 0">
       <p class="small muted" id="topot"></p>
       <div class="actions">
@@ -875,7 +875,8 @@ function fixedDialog(e) {
     <h2>${e ? 'Ändra fast inkomst' : 'Fast inkomst'}</h2>
     <form>
       <label>Person</label><select name="person">${personOptions(e?.person || S.me)}</select>
-      <label>Belopp per månad (kr)</label><input name="amount" inputmode="decimal" required value="${krInput(e?.amount)}">
+      <label>Lön efter skatt per månad (kr)</label><input name="amount" inputmode="decimal" required value="${krInput(e?.amount)}">
+      <p class="small muted">Det som kommer in på kontot. Fakturerar du själv: dra av en uppskattad skatt.</p>
       <div class="grid2">
         <div><label>Från månad</label><input name="month" type="month" required value="${e?.month || S.summary.month}"></div>
         <div><label>Till och med</label><input name="endMonth" type="month" value="${e?.endMonth || ''}"></div>
@@ -1249,7 +1250,7 @@ function settings() {
 
     <div class="card">
       <h2>Procentsats</h2>
-      <p class="small">Just nu: <strong>${S.summary.percent ?? '–'} %</strong> av varje inkomst går till potten.</p>
+      <p class="small">Just nu: <strong>${S.summary.percent ?? '–'} %</strong> av varje inkomst efter skatt går till potten.</p>
       ${pcts.map((p) => `<div class="row small"><span class="label">Från ${monthName(p.month, true)}</span><span class="value">${p.amount / 100} % <button class="link" data-pid="${p.id}">ändra</button></span></div>`).join('')}
       <div class="actions"><button class="secondary" id="newPct">Ny procentsats</button></div>
     </div>

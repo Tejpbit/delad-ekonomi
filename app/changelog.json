@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-11-29-efter-skatt",
+    "date": "2026-11-29",
+    "title": "Inkomster räknas efter skatt",
+    "items": [
+      "Det står nu vid alla inkomstfält att beloppet ska vara efter skatt, det som kommer in på kontot.",
+      "Då betalar ni båda samma andel av det ni faktiskt har, även när den ena betalar mer skatt."
+    ]
+  },
+  {
     "id": "2026-11-29-inloggning",
     "date": "2026-11-29",
     "title": "Byt inloggningslänk",
