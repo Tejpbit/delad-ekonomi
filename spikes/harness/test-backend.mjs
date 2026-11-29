@@ -41,6 +41,8 @@ assert.deepEqual(s.people.map((p) => [p.name, p.named]), [['Person 1', false], [
 call('ta', { action: 'setSetting', key: 'namn:p1', value: 'Alex' });
 s = call('tb', { action: 'setSetting', key: 'namn:p2', value: 'Kim' });
 assert.deepEqual(s.people.map((p) => [p.name, p.named]), [['Alex', true], ['Kim', true]]);
+assert.equal(s.people[0].intro, false);
+assert.equal(call('ta', { action: 'setSetting', key: 'intro:p1', value: '1' }).people[0].intro, true);
 assert.equal(s.summary.pot.in, 0);
 assert.equal(s.summary.settlement, null);
 ok('empty state; names registered in the app');

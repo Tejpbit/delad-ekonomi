@@ -32,6 +32,12 @@ async function person(token, name) {
   assert.match(await page.textContent('#welcomeError'), /svenskt mobilnummer/);
   await page.fill('#mySwish', name === 'Alex' ? '+46 70-111 22 33' : '070 444 55 66');
   await page.click('form button');
+  // the first-open steps are tested in e2e-intro.mjs; skip through them here
+  await page.waitForSelector('.intro-dots');
+  await page.click('#introNext');
+  await page.click('#introSkip');
+  await page.click('#introSkip');
+  await page.click('#introNext');
   await page.waitForSelector('#tabs:not([hidden])');
   return page;
 }

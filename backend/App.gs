@@ -87,7 +87,7 @@ function buildState(user) {
     me: user,
     today: today(),
     people: ps.map(function (p) {
-      return { key: p, name: nameOf(p, settings), named: !!settings['namn:' + p], swish: settings['swish:' + p] || '' };
+      return { key: p, name: nameOf(p, settings), named: !!settings['namn:' + p], swish: settings['swish:' + p] || '', intro: !!settings['intro:' + p] };
     }),
     threshold: settings['tröskel'] ? Math.round(Number(settings['tröskel']) * 100) : DEFAULT_THRESHOLD,
     entries: entries,
@@ -247,7 +247,7 @@ function deleteEntry(user, id) {
   return state;
 }
 
-var SETTING_KEYS = /^(namn:.+|swish:.+|tröskel)$/;
+var SETTING_KEYS = /^(namn:.+|swish:.+|intro:.+|tröskel)$/;
 
 function changeSetting(user, key, value) {
   if (!SETTING_KEYS.test(key)) throw new Error('Okänd inställning');

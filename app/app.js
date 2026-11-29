@@ -219,6 +219,7 @@ function render() {
   renderProfile();
   const meP = S.people.find((p) => p.key === S.me);
   if (!meP?.named || !meP?.swish) return renderWelcome();
+  if (!meP.intro) return renderIntro();
   const r = route();
   const d = new Date(S.today + 'T12:00:00');
   setHeader(TITLES[r] ?? 'Översikt', r === '' ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}` : r === 'inkomster' && S.summary.percent !== null ? `${S.summary.percent} % går till potten` : '');
@@ -296,6 +297,7 @@ function renderWelcome() {
     try {
       if (needName) S = await api('setSetting', { key: 'namn:' + S.me, value: name });
       S = await api('setSetting', { key: 'swish:' + S.me, value: swish });
+      introStep = 0;
       render();
       toast(needName ? `Hej ${name}!` : 'Sparat');
     } catch (e) {
@@ -303,6 +305,141 @@ function renderWelcome() {
       toast(e.message, true);
     }
   };
+}
+
+// ---------- intro ----------
+// Shown once per person after name and Swish number (remembered in the sheet as
+// intro:<key>): how it works, the percentage, your income, notifications.
+let introStep = 0;
+const INTRO_STEPS = ['how', 'percent', 'income', 'notify'];
+
+function introCard(title, body, { next = 'Nästa', skip = true, nextId = 'introNext' } = {}) {
+  const i = introStep;
+  return `
+    <div class="intro-dots" aria-label="Steg ${i + 2} av ${INTRO_STEPS.length + 1}">${[0, ...INTRO_STEPS].map((_, k) => `<span class="${k <= i + 1 ? 'on' : ''}"></span>`).join('')}</div>
+    <div class="card">
+      <h2>${title}</h2>
+      ${body}
+      <div class="actions">
+        ${i > 0 ? '<button class="secondary" id="introBack">Tillbaka</button>' : ''}
+        <button id="${nextId}">${next}</button>
+      </div>
+      ${skip ? '<div class="actions" style="margin-top:4px"><button class="link" id="introSkip">Hoppa över</button></div>' : ''}
+    </div>`;
+}
+
+async function finishIntro() {
+  await mutate('setSetting', { key: 'intro:' + S.me, value: '1' }, 'Klart! Välkommen in.');
+  introStep = 0;
+  location.hash = '#/';
+}
+
+function introGo(delta) {
+  $('#toast').hidden = true;
+  introStep += delta;
+  if (introStep >= INTRO_STEPS.length) return finishIntro();
+  introStep = Math.max(0, introStep);
+  renderIntro();
+  window.scrollTo(0, 0);
+}
+
+function renderIntro() {
+  $('#tabs').hidden = true;
+  $('#profile').hidden = true;
+  setHeader('Kom igång');
+  const step = INTRO_STEPS[introStep];
+  const o = other();
+  const s = S.summary;
+  if (step === 'how') {
+    view.innerHTML = introCard('Så funkar det', `
+      <ol class="steps">
+        <li>Ni sätter båda in <strong>samma procent av varje inkomst</strong> i en gemensam pott. Tjänar någon inget en månad sätter den inte in något den månaden.</li>
+        <li>Gemensamma köp betalar ni med era egna kort och lägger in här. De <strong>delas efter hur mycket var och en har satt in</strong>, så att ni betalar lika stor andel av era inkomster.</li>
+        <li>När en av er har betalat mer än sin del föreslår appen att <strong>den andra swishar</strong> mellanskillnaden.</li>
+      </ol>`, { skip: false });
+  } else if (step === 'percent') {
+    const pct = s.percent;
+    const pEntry = S.entries.filter((e) => e.type === 'procent' && !e.deleted).sort((a, b) => (a.month < b.month ? 1 : -1))[0];
+    view.innerHTML = introCard('Hur många procent?', pct !== null
+      ? `<p>${esc(nameOf(pEntry?.createdBy))} har satt <strong>${pct} %</strong> av varje inkomst från ${monthName(pEntry.month, true)}.</p>
+         <p class="small muted">Har ni kommit överens om något annat kan du ändra det här eller senare under Inställningar.</p>
+         <div class="actions"><button class="secondary" id="introChangePct">Ändra procentsats</button></div>`
+      : `<p>Hur stor del av varje inkomst ska gå till potten? Ni har samma procent båda två. Prata ihop er först om ${esc(o?.name || 'den andra')} inte redan har gjort det.</p>
+         <div class="grid2">
+           <div><label for="introPct">Procent</label><input id="introPct" inputmode="decimal" placeholder="t.ex. 30"></div>
+           <div><label for="introPctMonth">Från månad</label><input id="introPctMonth" type="month" value="${s.month}"></div>
+         </div>`,
+      { next: pct !== null ? 'Det stämmer' : 'Spara och fortsätt' });
+    $('#introChangePct')?.addEventListener('click', () => percentDialog(pEntry));
+  } else if (step === 'income') {
+    const rule = S.entries.find((e) => e.type === 'aterkommande' && !e.deleted && e.person === S.me);
+    const thisMonth = S.entries.find((e) => e.type === 'inkomst' && !e.deleted && e.person === S.me && e.month === s.month);
+    const has = rule || thisMonth;
+    view.innerHTML = introCard('Din inkomst', has
+      ? `<p>${rule ? `Du har en fast inkomst på <strong>${kr(rule.amount)}/mån</strong>.` : `Du har lagt in ${kr(thisMonth.amount ?? thisMonth.forecast)} för ${monthName(s.month)}.`}</p>
+         <p class="small muted">Du kan ändra under Inkomster.</p>`
+      : `<p>Får du samma lön varje månad, eller varierar den?</p>
+         <div class="seg" role="group">
+           <button type="button" data-kind="fast" aria-pressed="true">Samma varje månad</button>
+           <button type="button" data-kind="ojamn" aria-pressed="false">Varierar</button>
+         </div>
+         <label for="introIncome" id="introIncomeLabel">Lön per månad (kr)</label>
+         <input id="introIncome" inputmode="decimal" placeholder="t.ex. 30 000">
+         <p class="small muted" id="introIncomeHelp">Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.</p>`,
+      { next: has ? 'Nästa' : 'Spara och fortsätt' });
+    let kind = 'fast';
+    $$('[data-kind]').forEach((b) => (b.onclick = () => {
+      kind = b.dataset.kind;
+      $$('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      $('#introIncomeLabel').textContent = kind === 'fast' ? 'Lön per månad (kr)' : `Ungefär hur mycket får du i ${monthName(s.month)}? (kr)`;
+      $('#introIncomeHelp').textContent = kind === 'fast'
+        ? 'Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.'
+        : 'Det här blir en prognos. När pengarna kommit bekräftar du beloppet under Inkomster, och appen påminner dig om det.';
+    }));
+    $('#introNext').onclick = async () => {
+      if (has) return introGo(1);
+      const amount = parseKr($('#introIncome').value);
+      if (amount === null || Number.isNaN(amount)) return toast('Skriv ett belopp, eller hoppa över', true);
+      const entry = kind === 'fast'
+        ? { type: 'aterkommande', person: S.me, month: s.month, amount }
+        : { type: 'inkomst', person: S.me, month: s.month, forecast: amount };
+      try {
+        S = await api('save', { entry });
+        introGo(1);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+  } else if (step === 'notify') {
+    const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window;
+    const canPushHere = pushSupported && (!isIOS || isStandalone());
+    view.innerHTML = introCard('Notiser', `
+      <p>Appen kan säga till när ${esc(o?.name || 'den andra')} lägger in något, när det är dags att swisha och när en inkomst saknas.</p>
+      ${isStandalone() ? '' : installGuide({ dismissible: false }).replace('class="card install"', 'class="install-inline"')}
+      ${canPushHere
+        ? `<div class="actions"><button class="secondary" id="introPush">${S.push ? 'Notiser är på ✓' : 'Slå på notiser'}</button></div>`
+        : '<p class="small muted">Lägg först appen på hemskärmen enligt stegen ovan och öppna den därifrån. Slå sedan på notiser under Inställningar.</p>'}`,
+      { next: 'Klar', skip: false });
+    bindInstallGuide();
+    $('#introPush')?.addEventListener('click', async () => { await enablePush(); renderIntro(); });
+  }
+  if (step !== 'income') {
+    $('#introNext').onclick = async () => {
+      if (step === 'percent' && s.percent === null) {
+        const pct = Number(String($('#introPct').value).replace(',', '.'));
+        const month = $('#introPctMonth').value;
+        if (!$('#introPct').value.trim() || !(pct >= 0 && pct <= 100)) return toast('Skriv en procentsats mellan 0 och 100, eller hoppa över', true);
+        try {
+          S = await api('save', { entry: { type: 'procent', month, amount: Math.round(pct * 100) } });
+        } catch (err) {
+          return toast(err.message, true);
+        }
+      }
+      introGo(1);
+    };
+  }
+  $('#introBack')?.addEventListener('click', () => introGo(-1));
+  $('#introSkip')?.addEventListener('click', () => introGo(1));
 }
 
 // ---------- install guide ----------

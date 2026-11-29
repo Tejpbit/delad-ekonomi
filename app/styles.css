@@ -245,3 +245,9 @@ dialog h2 { margin-bottom: 4px; }
 .sum-line { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 2px 0; font-weight: 700; }
 .sum-line strong { font-size: 20px; font-weight: 800; }
 .section-head .link { font-size: 13px; }
+
+.intro-dots { display: flex; gap: 6px; justify-content: center; margin: 4px 0 4px; }
+.intro-dots span { width: 28px; height: 6px; border-radius: 999px; background: var(--line); }
+.intro-dots span.on { background: var(--accent); }
+.install-inline { margin: 12px 0; padding: 14px 16px; border-radius: 16px; background: var(--bg); }
+.install-inline h2 { font-size: 15px; }
