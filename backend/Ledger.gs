@@ -53,6 +53,7 @@ var Ledger = (function () {
       per[p] = { owed: 0, paid: 0, swishOut: 0, swishIn: 0, income: 0, confirmed: {}, forecast: {} };
     });
     var problems = [];
+    var noPercent = {};
     var forecastByMonth = {};
 
     // A fixed monthly income counts as confirmed for every month it covers up to this
@@ -92,7 +93,7 @@ var Ledger = (function () {
         if (e.amount !== null) {
           per[e.person].confirmed[e.month] = true;
           per[e.person].income += e.amount;
-          if (pct === null) problems.push({ kind: 'procent', id: e.id, text: 'Ingen procentsats gäller för ' + e.month });
+          if (pct === null) noPercent[e.month] = true;
           else per[e.person].owed += Math.round((e.amount * pct) / 100);
         } else if (e.forecast !== null) {
           per[e.person].forecast[e.month] = true;
@@ -107,6 +108,10 @@ var Ledger = (function () {
         per[e.from].swishOut += e.amount;
         per[e.to].swishIn += e.amount;
       }
+    });
+
+    Object.keys(noPercent).sort().forEach(function (m) {
+      problems.push({ kind: 'procent', month: m, text: 'Ingen procentsats gäller för ' + m });
     });
 
     var owedTotal = people.reduce(function (s, p) { return s + per[p].owed; }, 0);

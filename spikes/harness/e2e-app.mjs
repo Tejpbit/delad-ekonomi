@@ -105,7 +105,8 @@ await a.click('a[data-tab="ny"]');
 await a.click('[data-mode="manual"]');
 await a.fill('input[name="amount"]', '1 200,50');
 await a.fill('input[name="store"]', 'ICA Kvantum');
-await a.click('#addBody form button');
+// a double tap must save only once (the totals below would be off otherwise)
+await a.$eval('#addBody form button', (b) => { b.click(); b.click(); });
 await toastSays(a, /Utlägg 1 200,50 kr sparat/);
 
 // Kim: scan a receipt (fake Gemini), leave the candle out as private

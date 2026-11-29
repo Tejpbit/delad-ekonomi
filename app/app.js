@@ -139,7 +139,27 @@ function confirmDialog(text, yes = 'Ja') {
 }
 
 // ---------- api ----------
+// Writes wait for the sheet, which takes a second or two; a second tap meanwhile is
+// ignored so the same thing is not saved twice.
+const WRITES = new Set(['save', 'delete', 'setSetting', 'installReminders', 'subscribe']);
+let writing = false;
+
 async function api(action, body = {}, timeoutMs = 60000) {
+  if (WRITES.has(action)) {
+    if (writing) throw new Error('Vänta, sparar fortfarande…');
+    writing = true;
+    document.body.classList.add('busy');
+    try {
+      return await request(action, body, timeoutMs);
+    } finally {
+      writing = false;
+      document.body.classList.remove('busy');
+    }
+  }
+  return request(action, body, timeoutMs);
+}
+
+async function request(action, body, timeoutMs) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -565,7 +585,9 @@ function overview() {
   const theirs = s.missing.filter((m) => m.person !== S.me && m.kind === 'bekräfta');
   if (theirs.length) alerts.push(`<div class="card warn small">${esc(nameOf(theirs[0].person))} har inte bekräftat ${theirs.map((m) => monthName(m.month)).join(', ')}.</div>`);
   if (s.gaps.length) alerts.push(`<div class="card warn small"><strong>Poster saknas i arket:</strong> #${s.gaps.join(', #')}. Någon kan ha tagit bort rader direkt i Google Sheets.</div>`);
-  s.problems.forEach((p) => alerts.push(`<div class="card warn small">${esc(p.text)}</div>`));
+  s.problems
+    .filter((p) => !(p.kind === 'procent' && s.percent === null))
+    .forEach((p) => alerts.push(`<div class="card warn small">${p.kind === 'procent' ? `Ingen procentsats gäller för ${monthName(p.month)}. <a href="#/installningar">Lägg in en</a>` : esc(p.text)}</div>`));
 
   const people = `
     <div class="card">

@@ -196,6 +196,17 @@ function saveEntry(user, input) {
     if (existing.deleted) throw new Error('Posten är borttagen');
   }
   var e = cleanEntry(input, existing, user);
+  if (!existing && e.type === 'aterkommande') {
+    var same = all.filter(function (x) {
+      return !x.deleted && x.type === 'aterkommande' && x.person === e.person && x.month === e.month &&
+        x.amount === e.amount && (x.endMonth || '') === (e.endMonth || '');
+    })[0];
+    if (same) {
+      var unchanged = buildState(user);
+      unchanged.saved = same.id;
+      return unchanged;
+    }
+  }
   if (!existing && e.type === 'inkomst') {
     existing = all.filter(function (x) {
       return !x.deleted && x.type === 'inkomst' && x.person === e.person && x.month === e.month;

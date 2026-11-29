@@ -251,3 +251,6 @@ dialog h2 { margin-bottom: 4px; }
 .intro-dots span.on { background: var(--accent); }
 .install-inline { margin: 12px 0; padding: 14px 16px; border-radius: 16px; background: var(--bg); }
 .install-inline h2 { font-size: 15px; }
+
+body.busy button, body.busy .btn { pointer-events: none; opacity: 0.6; }
+body.busy .tabs a, body.busy .profile { pointer-events: none; }

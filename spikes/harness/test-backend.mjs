@@ -208,6 +208,10 @@ ok('rounding and formatting');
   let r = c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-03', amount: 3000000 } });
   assert.equal(r.ok, true, r.error);
   const ruleId = r.saved;
+  // a double tap sends the same fixed income again: no second rule
+  r = c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-03', amount: 3000000 } });
+  assert.equal(r.saved, ruleId);
+  assert.equal(r.entries.filter((e) => e.type === 'aterkommande').length, 1);
   const alex = (st) => st.summary.persons.find((p) => p.key === 'p1');
   // March..June confirmed at 30 000 → 4 × 6 000 owed
   assert.equal(alex(r).income, 12000000);
@@ -234,6 +238,15 @@ ok('rounding and formatting');
   const hdr = g.sheets['Poster'][0];
   assert.ok(hdr.includes('slutmånad') && hdr.includes('kvittobild'));
   assert.equal(g.sheets['Poster'].find((row) => row[0] === String(ruleId))[hdr.indexOf('slutmånad')], '');
+  // no percentage for a month: one problem per month, not per income
+  {
+    const g2 = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), now: () => new Date('2026-11-29T08:00:00Z'), fetchStub: () => ({ status: 201, body: '' }) });
+    g2.store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
+    const c2 = (t, body) => JSON.parse(g2.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
+    c2('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-11', amount: 6700000 } });
+    const r2 = c2('tb', { action: 'save', entry: { type: 'inkomst', month: '2026-11', amount: 1800000 } });
+    assert.deepEqual(r2.summary.problems, [{ kind: 'procent', month: '2026-11', text: 'Ingen procentsats gäller för 2026-11' }]);
+  }
   ok('fixed monthly income: confirmed, overridable, can end, no reminders');
 }
 
