@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-11-29-inloggning",
+    "date": "2026-11-29",
+    "title": "Byt inloggningslänk",
+    "items": [
+      "Under Inställningar kan du skapa en ny inloggningslänk om den gamla har hamnat hos fel person. Den gamla slutar fungera direkt.",
+      "Den som skötte installationen kan också skapa en ny länk åt den andra, till exempel om en telefon har tappats bort.",
+      "Notiser skickas bara via telefonernas egna notistjänster."
+    ]
+  },
+  {
     "id": "2026-11-29-laddning",
     "date": "2026-11-29",
     "title": "Tydligare när appen jobbar, och nyheter i appen",

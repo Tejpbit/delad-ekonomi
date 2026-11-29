@@ -141,7 +141,7 @@ function confirmDialog(text, yes = 'Ja') {
 // ---------- api ----------
 // Writes wait for the sheet, which takes a second or two; a second tap meanwhile is
 // ignored so the same thing is not saved twice.
-const WRITES = new Set(['save', 'delete', 'setSetting', 'installReminders', 'subscribe']);
+const WRITES = new Set(['save', 'delete', 'setSetting', 'installReminders', 'subscribe', 'rotateToken']);
 let writing = false;
 
 let inFlight = 0;
@@ -179,7 +179,11 @@ async function request(action, body, timeoutMs) {
   try {
     const res = await fetch(apiUrl(), { method: 'POST', body: JSON.stringify({ action, token: token(), ...body }), signal: ctrl.signal });
     const data = await res.json();
-    if (!data.ok) throw new Error(friendlyError(data.error || 'Okänt fel'));
+    if (!data.ok) {
+      const err = new Error(friendlyError(data.error || 'Okänt fel'));
+      err.loggedOut = data.error === 'bad token';
+      throw err;
+    }
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw new Error(`Inget svar på ${timeoutMs / 1000} s. Försök igen.`);
@@ -192,6 +196,7 @@ async function request(action, body, timeoutMs) {
 // Google's own permission errors (in English or Swedish) mean the sheet owner has not
 // approved a scope yet; only they can fix it, in the Apps Script editor.
 function friendlyError(msg) {
+  if (msg === 'bad token') return 'Din inloggningslänk gäller inte längre. Be om en ny länk, eller klistra in den nya här.';
   if (/script\.scriptapp/.test(msg)) {
     return 'Google har inte godkänt att appen får skicka dagliga påminnelser. Ägaren av Google-arket behöver öppna Tillägg → Apps Script, köra funktionen installReminders och kryssa i alla behörigheter.';
   }
@@ -208,7 +213,8 @@ async function refresh(quiet = false) {
     S = await api('state');
     render();
   } catch (err) {
-    if (!quiet) toast(err.message, true);
+    if (err.loggedOut) S = null;
+    if (!quiet || err.loggedOut) toast(err.message, true);
     if (!S) renderLogin(err.message);
   } finally {
     btn.innerHTML = IC.refresh;
@@ -223,6 +229,10 @@ async function mutate(action, body, done) {
     return true;
   } catch (err) {
     toast(err.message, true);
+    if (err.loggedOut) {
+      S = null;
+      renderLogin(err.message);
+    }
     return false;
   }
 }
@@ -1260,6 +1270,13 @@ function settings() {
       <input data-set="tröskel" inputmode="decimal" value="${krInput(S.threshold)}">
     </div>
 
+    <div class="card">
+      <h2>Inloggning</h2>
+      <p class="small muted">Din inloggning är en personlig länk. Har den hamnat hos fel person kan du skapa en ny. Den gamla slutar då fungera direkt, även på dina andra enheter.</p>
+      <div class="actions"><button class="secondary" id="rotateMe">Ny inloggningslänk för mig</button></div>
+      ${S.admin === S.me && other() ? `<div class="actions"><button class="secondary" id="rotateOther">Ny länk för ${esc(other().name)}</button></div>` : ''}
+    </div>
+
     <a class="alert news-link" href="#/nyheter"><span class="ic">${IC.history}</span><span class="txt"><strong>Nyheter i appen</strong><span>Vad som har ändrats och lagts till</span></span>${IC.chevron}</a>
 
     <div class="card">
@@ -1278,6 +1295,8 @@ function settings() {
     mutate('setSetting', { key, value }, 'Sparat');
   }));
   bindInstallGuide();
+  $('#rotateMe').onclick = () => rotateLogin(S.me);
+  $('#rotateOther')?.addEventListener('click', () => rotateLogin(other().key));
   $('#push')?.addEventListener('click', enablePush);
   $('#reminders')?.addEventListener('click', () => mutate('installReminders', {}, 'Påminnelser aktiverade'));
   $('#newPct').onclick = () => percentDialog(null);
@@ -1289,6 +1308,37 @@ function settings() {
       renderLogin();
     }
   };
+}
+
+async function rotateLogin(person) {
+  const mine = person === S.me;
+  const name = nameOf(person);
+  const text = mine
+    ? 'Skapa en ny inloggningslänk? Den gamla slutar fungera direkt. Den här enheten fortsätter vara inloggad, men dina andra enheter behöver den nya länken.'
+    : `Skapa en ny inloggningslänk för ${name}? ${name}s gamla länk slutar fungera direkt, och du behöver skicka den nya till ${name}.`;
+  if (!(await confirmDialog(text, 'Skapa ny länk'))) return;
+  try {
+    const r = await api('rotateToken', { person });
+    const link = `${location.origin}${location.pathname}#token=${encodeURIComponent(r.newToken)}`;
+    if (mine) {
+      store('token', r.newToken);
+      await saveSwConfig().catch(() => {});
+    }
+    S = r;
+    render();
+    dialog(`
+      <h2>${mine ? 'Din nya inloggningslänk' : `Ny länk för ${esc(name)}`}</h2>
+      <p class="small muted">${mine ? 'Öppna den på dina andra enheter.' : `Skicka den till ${esc(name)}, och bara till ${esc(name)}.`} Den gamla länken fungerar inte längre.</p>
+      <textarea rows="3" readonly>${esc(link)}</textarea>
+      <div class="actions"><button class="secondary" data-copy-link>Kopiera</button><button data-close>Klar</button></div>`, (d) => {
+      $('textarea', d).onclick = (e) => e.target.select();
+      $('[data-copy-link]', d).onclick = async () => {
+        try { await navigator.clipboard.writeText(link); toast('Länken är kopierad'); } catch { $('textarea', d).select(); }
+      };
+    });
+  } catch (err) {
+    toast(err.message, true);
+  }
 }
 
 function percentDialog(e) {

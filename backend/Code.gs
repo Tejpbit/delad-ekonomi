@@ -47,6 +47,7 @@ function doPost(e) {
   if (appResult) return json(appResult);
 
   if (req.action === 'subscribe') {
+    if (!isPushEndpoint(req.subscription && req.subscription.endpoint)) return json({ ok: false, error: 'Okänd notistjänst' });
     var subs = readJson('SUBSCRIPTIONS', {});
     subs[req.subscription.endpoint] = { user: user, subscription: req.subscription, at: new Date().toISOString() };
     props().setProperty('SUBSCRIPTIONS', JSON.stringify(subs));

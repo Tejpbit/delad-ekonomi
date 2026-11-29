@@ -311,6 +311,43 @@ ok('rounding and formatting');
   ok('receipt photo stored in Drive, served for its entry; items editable after saving');
 }
 
+// New login links: own anytime, someone else's only as admin; old token dies at once
+{
+  const g = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), fetchStub: () => ({ status: 201, body: '' }) });
+  g.store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
+  const c = (t, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
+  assert.equal(c('ta', { action: 'state' }).admin, 'p1');
+  // p2 may not replace p1's link
+  assert.match(c('tb', { action: 'rotateToken', person: 'p1' }).error, /administratören/);
+  // p2 replaces their own
+  let r = c('tb', { action: 'rotateToken' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.newToken, /^[A-Za-z0-9]{22}$/);
+  assert.equal(c('tb', { action: 'state' }).ok, false);
+  assert.equal(c(r.newToken, { action: 'state' }).me, 'p2');
+  // the admin replaces p2's again (lost phone)
+  const r2 = c('ta', { action: 'rotateToken', person: 'p2' });
+  assert.equal(r2.newTokenFor, 'p2');
+  assert.equal(c(r.newToken, { action: 'state' }).ok, false);
+  assert.equal(c(r2.newToken, { action: 'state' }).me, 'p2');
+  assert.equal(Object.values(JSON.parse(g.store.TOKENS)).filter((p) => p === 'p2').length, 1);
+  assert.equal(c('ta', { action: 'state' }).log[0].action, 'ny inloggning');
+  assert.doesNotMatch(JSON.stringify(g.sheets['Logg']), new RegExp(r2.newToken));
+  ok('login links can be replaced; old token stops working; not logged');
+
+  // push subscriptions only to real push services
+  assert.equal(c('ta', { action: 'subscribe', subscription: { endpoint: 'https://evil.example/x' } }).ok, false);
+  assert.equal(c('ta', { action: 'subscribe', subscription: { endpoint: 'https://fcm.googleapis.com.evil.example/x' } }).ok, false);
+  assert.equal(c('ta', { action: 'subscribe', subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc' } }).ok, true);
+  assert.equal(c('ta', { action: 'subscribe', subscription: { endpoint: 'https://web.push.apple.com/QAbc' } }).ok, true);
+  assert.equal(c('ta', { action: 'subscribe', subscription: { endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/x' } }).ok, true);
+  ok('push subscriptions only to known push services');
+  // replacing tokens keeps the order of people and the admin
+  const r3 = c('ta', { action: 'rotateToken' });
+  assert.deepEqual(r3.people.map((p) => p.key), ['p1', 'p2']);
+  assert.equal(r3.admin, 'p1');
+}
+
 // Each push fetches its own message, oldest first
 store.INBOX = JSON.stringify({});
 call('tb', { action: 'save', entry: { type: 'utlagg', date: '2026-04-01', amount: 100, store: 'A' } });

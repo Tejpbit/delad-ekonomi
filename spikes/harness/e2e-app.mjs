@@ -226,6 +226,29 @@ await a.click('dialog [data-save]');
 await toastSays(a, /sparad/);
 assert.match(await text(a, '.entry:has-text("JYSK")'), /1 148,90 kr/);
 
+// New login link for me: still logged in here; the admin makes a new one for Kim, who is logged out
+await a.click('#profile');
+await a.click('#rotateMe');
+await a.click('dialog [data-yes]');
+await a.waitForSelector('dialog textarea');
+const myLink = await a.inputValue('dialog textarea');
+assert.match(myLink, /#token=[A-Za-z0-9]{22}$/);
+await shot(a, 'ny-lank');
+await a.click('dialog [data-close]');
+await a.click('#refresh');
+await a.waitForTimeout(500);
+assert.equal(await a.isVisible('#tabs'), true);
+await a.click('#rotateOther');
+await a.click('dialog [data-yes]');
+await a.waitForSelector('dialog textarea');
+const kimLink = await a.inputValue('dialog textarea');
+await a.click('dialog [data-close]');
+await b.click('#refresh');
+await b.waitForSelector('#tok');
+await b.fill('#tok', kimLink);
+await b.click('#go');
+await b.waitForSelector('#tabs:not([hidden])');
+
 // Notifications went to the other person for each change (recorded by the server)
 const pushes = await (await fetch(`${base}/_pushes`)).json();
 console.log(`pushes recorded: ${pushes.length}`);

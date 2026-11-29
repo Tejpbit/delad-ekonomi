@@ -5,6 +5,7 @@
 var TYPES = ['inkomst', 'aterkommande', 'utlagg', 'swish', 'procent'];
 var DEFAULT_THRESHOLD = 50000;
 
+// Sorted so replacing a token never reorders people (order decides colours and admin).
 function people() {
   var tokens = readJson('TOKENS', {});
   var seen = {};
@@ -12,13 +13,18 @@ function people() {
     if (seen[p]) return false;
     seen[p] = true;
     return true;
-  });
+  }).sort();
 }
 
 // The admin (who may set the Gemini key or move data between person keys) is the
 // person in ADMIN, or else the first person in TOKENS.
 function adminUser() {
-  return props().getProperty('ADMIN') || people()[0];
+  var admin = props().getProperty('ADMIN');
+  if (!admin) {
+    admin = people()[0];
+    if (admin) props().setProperty('ADMIN', admin);
+  }
+  return admin;
 }
 
 // Names are registered in the app and kept in the sheet ("Inställningar", namn:<key>);
@@ -54,6 +60,8 @@ function handleAppAction(user, req) {
       return withLock(function () { return changeSetting(user, String(req.key || ''), req.value); });
     case 'receiptImage':
       return receiptImageFor(String(req.id || ''));
+    case 'rotateToken':
+      return withLock(function () { return rotateToken(user, String(req.person || user)); });
     case 'installReminders':
       return withLock(function () { installReminders(); return buildState(user); });
     case 'renamePeople':
@@ -95,6 +103,7 @@ function buildState(user) {
     log: Store.recentLog(100),
     push: Object.keys(subs).some(function (k) { return subs[k].user === user; }),
     reminders: remindersInstalled(),
+    admin: adminUser(),
     vapidPublicKey: vapidKeys().publicKey,
   };
 }
@@ -335,4 +344,35 @@ function receiptImageFor(id) {
   if (!known) return { ok: false, error: 'Kvittobilden finns inte' };
   var img = getReceiptImage(id);
   return { ok: true, mime: img.mime, data: img.data };
+}
+
+// Push subscriptions may only point at the browsers' own push services; anything else
+// would let a token holder make the script call arbitrary addresses.
+var PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]*push\.apple\.com|[a-z0-9.-]*\.notify\.windows\.com)\//;
+
+function isPushEndpoint(url) {
+  return typeof url === 'string' && url.length < 2000 && PUSH_HOSTS.test(url);
+}
+
+function newToken() {
+  var raw = Utilities.getUuid() + Utilities.getUuid() + Date.now();
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw);
+  return Utilities.base64EncodeWebSafe(digest).replace(/[=_-]/g, '').slice(0, 22);
+}
+
+// Replaces a person's login: the old token stops working at once. Anyone can replace
+// their own; only the admin can replace someone else's (a lost phone, a leaked link).
+function rotateToken(user, person) {
+  if (people().indexOf(person) < 0) throw new Error('Okänd person');
+  if (person !== user && user !== adminUser()) throw new Error('Bara administratören kan skapa en ny länk åt någon annan');
+  var tokens = readJson('TOKENS', {});
+  Object.keys(tokens).forEach(function (t) { if (tokens[t] === person) delete tokens[t]; });
+  var token = newToken();
+  tokens[token] = person;
+  props().setProperty('TOKENS', JSON.stringify(tokens));
+  Store.log(user, 'ny inloggning', null, null, { person: person });
+  var state = buildState(user);
+  state.newToken = token;
+  state.newTokenFor = person;
+  return state;
 }
