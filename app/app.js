@@ -120,7 +120,7 @@ async function api(action, body = {}, timeoutMs = 60000) {
   try {
     const res = await fetch(apiUrl(), { method: 'POST', body: JSON.stringify({ action, token: token(), ...body }), signal: ctrl.signal });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || 'Okänt fel');
+    if (!data.ok) throw new Error(friendlyError(data.error || 'Okänt fel'));
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw new Error(`Inget svar på ${timeoutMs / 1000} s. Försök igen.`);
@@ -128,6 +128,18 @@ async function api(action, body = {}, timeoutMs = 60000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Google's own permission errors (in English or Swedish) mean the sheet owner has not
+// approved a scope yet; only they can fix it, in the Apps Script editor.
+function friendlyError(msg) {
+  if (/script\.scriptapp/.test(msg)) {
+    return 'Google har inte godkänt att appen får skicka dagliga påminnelser. Ägaren av Google-arket behöver öppna Tillägg → Apps Script, köra funktionen installReminders och kryssa i alla behörigheter.';
+  }
+  if (/permission to call|behörighet att ringa|Authorization is required/i.test(msg)) {
+    return 'Google har inte godkänt alla behörigheter för appen. Ägaren av Google-arket behöver öppna Tillägg → Apps Script, köra funktionen authorize och kryssa i alla behörigheter.';
+  }
+  return msg;
 }
 
 async function refresh(quiet = false) {
