@@ -135,8 +135,10 @@ const kr = (v) => v.toFixed(2).replace('.', ',');
 const ore = (v) => Math.round(v * 100);
 
 // Gemini returns the receipt's lines as printed and only classifies them.
-// Receipts print discount, deposit and quantity lines directly under their item,
-// so each such line belongs to the nearest item line above it.
+// An item is its 'vara' line plus the 'detalj' lines under it; its price is the first
+// amount in that group (later amounts are subtotals after discount). Discount and
+// deposit lines belong to the nearest item above. Nothing after the first total is
+// part of the purchase (VAT, payment, repeated discount info).
 function itemsFromLines(lines) {
   const items = [];
   let current = null;
@@ -144,15 +146,22 @@ function itemsFromLines(lines) {
   const own = (l, price) => items.push({ name: l.text, price, discount: 0, pant: 0, uncertain: !!l.uncertain, shared: true });
   for (const l of lines) {
     const amount = l.amount == null ? null : ore(l.amount);
+    if (l.type === 'total') {
+      if (amount !== null) { total = amount; break; }
+      continue;
+    }
     switch (l.type) {
       case 'vara':
-        current = { name: l.text, price: amount ?? 0, discount: 0, pant: 0, uncertain: !!l.uncertain, needsAmount: amount === null, shared: true };
+        current = { name: l.text, details: [], price: amount ?? 0, discount: 0, pant: 0, uncertain: !!l.uncertain, needsAmount: amount === null, shared: true };
         items.push(current);
         break;
-      case 'annat':
-        if (amount !== null && current && current.needsAmount) {
+      case 'detalj':
+        if (!current) break;
+        current.details.push(l.text);
+        if (amount !== null && current.needsAmount) {
           current.price = amount;
           current.needsAmount = false;
+          current.uncertain ||= !!l.uncertain;
         }
         break;
       case 'rabatt':
@@ -170,10 +179,6 @@ function itemsFromLines(lines) {
         break;
       case 'avrundning':
         if (amount !== null) own(l, amount);
-        break;
-      case 'total':
-        if (total === null && amount !== null) total = amount;
-        current = null;
         break;
     }
   }

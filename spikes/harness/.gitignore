@@ -5,3 +5,4 @@ node_modules/
 .qr.json
 server.log
 tunnel.log
+receipts/

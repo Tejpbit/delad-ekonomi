@@ -86,15 +86,16 @@ var RECEIPT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 var RECEIPT_PROMPT = [
   'Skriv av det här svenska kassakvittot rad för rad, uppifrån och ner. Räkna ingenting och slå inte ihop rader.',
   '- text: radens text exakt som den står.',
-  '- amount: beloppet som står på just den raden som tal, med tecken som det står (-5,00 blir -5). Mellanslag och punkt mellan tusental tas bort: "1 249,00" blir 1249. null om raden saknar belopp.',
+  '- amount: beloppet i radens beloppskolumn (högerkanten) som tal, med tecken som det står (-5,00 blir -5). Mellanslag och punkt mellan tusental tas bort: "1 249,00" blir 1249. Ett styckpris inne i texten ("2 st à 1 499,00") är inte amount. null om raden saknar belopp.',
   '- type:',
-  '  vara: en köpt vara (även om beloppet står på raden under).',
-  '  rabatt: rabatt, erbjudande, avdrag eller kupong som gäller varan ovanför.',
+  '  vara: första raden för en ny köpt vara.',
+  '  detalj: fortsättningsrad för varan ovanför: fler namnrader, storlek, artikel-/varunummer, antal/vikt, ordinarie pris, delsumma för varan.',
+  '  rabatt: rabatt, kampanj, erbjudande, avdrag eller kupong som gäller varan ovanför.',
   '  kvittorabatt: rabatt som gäller hela köpet (t.ex. bonuscheck, medlemsrabatt på totalen).',
   '  pant: pant.',
   '  avrundning: öresavrundning.',
   '  total: att betala/totalt/summa.',
-  '  annat: allt annat, t.ex. rubriker, antal-/viktrader ("2 st x 34,90"), moms, betalsätt, bonus.',
+  '  annat: allt annat, t.ex. butiksinfo, rubriker, moms, betalsätt, kortinformation, bonus.',
   '- Om något är oläsligt: skriv det du ser och sätt uncertain till true.',
 ].join('\n');
 
@@ -110,7 +111,7 @@ var RECEIPT_SCHEMA = {
         properties: {
           text: { type: 'STRING' },
           amount: { type: 'NUMBER', nullable: true },
-          type: { type: 'STRING', enum: ['vara', 'rabatt', 'kvittorabatt', 'pant', 'avrundning', 'total', 'annat'] },
+          type: { type: 'STRING', enum: ['vara', 'detalj', 'rabatt', 'kvittorabatt', 'pant', 'avrundning', 'total', 'annat'] },
           uncertain: { type: 'BOOLEAN' },
         },
         required: ['text', 'type', 'amount'],
