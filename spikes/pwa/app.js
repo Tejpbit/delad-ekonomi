@@ -214,8 +214,9 @@ async function downscale(file, max) {
   return c;
 }
 
-$('receipt').onchange = async (e) => {
+async function onReceiptPicked(e) {
   const file = e.target.files[0];
+  e.target.value = '';
   if (!file) return;
   const st = $('ocrStatus');
   st.textContent = 'Skickar till Gemini…';
@@ -234,4 +235,7 @@ $('receipt').onchange = async (e) => {
   } catch (err) {
     st.textContent = 'Fel: ' + err.message;
   }
-};
+}
+
+$('receipt').onchange = onReceiptPicked;
+$('receiptCamera').onchange = onReceiptPicked;

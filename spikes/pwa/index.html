@@ -20,7 +20,8 @@
   label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
   input, select { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
   button, .btn { display:inline-block; font:inherit; font-weight:600; padding:11px 16px; border-radius:10px; border:0; background:var(--accent); color:#fff; margin:10px 8px 0 0; text-decoration:none; }
-  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  button.secondary, .secondary-btn { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  label.btn { cursor:pointer; }
   .status { font-size:14px; margin-top:10px; }
   .status div { padding:2px 0; }
   .ok { color:var(--ok); } .bad { color:var(--bad); }
@@ -71,7 +72,10 @@
 <section>
   <h2>3. Kvitto</h2>
   <p class="sub">Bilden skickas till Googles AI-tjänst Gemini, som läser av varor och priser. På gratisnivån får Google använda innehållet för att förbättra sina tjänster, så fota bara kvittot.</p>
-  <input type="file" id="receipt" accept="image/*">
+  <label class="btn" for="receiptCamera">📷 Ta kort</label>
+  <label class="btn secondary-btn" for="receipt">Välj bild</label>
+  <input type="file" id="receiptCamera" accept="image/*" capture="environment" hidden>
+  <input type="file" id="receipt" accept="image/*" hidden>
   <div class="status" id="ocrStatus"></div>
   <img class="preview" id="preview" hidden alt="">
   <div id="items"></div>
