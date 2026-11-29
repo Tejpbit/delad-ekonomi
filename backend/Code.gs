@@ -122,9 +122,12 @@ function pushTo(user, message) {
   return results;
 }
 
-// Run once from the editor so the owner grants the UrlFetchApp scope the web app needs.
+// Run from the editor whenever oauthScopes change, so the owner grants every scope the
+// web app needs (opening /exec does not ask again once the app has been authorized).
 function authorize() {
   UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
+  SpreadsheetApp.getActive().getName();
+  ScriptApp.getProjectTriggers();
   Logger.log('ok');
 }
 
