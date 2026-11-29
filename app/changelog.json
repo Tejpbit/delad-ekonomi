@@ -1,0 +1,63 @@
+[
+  {
+    "id": "2026-11-29-laddning",
+    "date": "2026-11-29",
+    "title": "Tydligare när appen jobbar, och nyheter i appen",
+    "items": [
+      "En tunn linje överst visar när appen hämtar eller sparar, och knappen du tryckt på visar \"Sparar…\". Bra när nätet är segt.",
+      "Finns en nyare version av appen visas en ruta med knappen \"Ladda om\".",
+      "Den här sidan med nyheter finns nu under Inställningar."
+    ]
+  },
+  {
+    "id": "2026-11-29-dubbeltryck",
+    "date": "2026-11-29",
+    "title": "Inga dubbletter av misstag",
+    "items": [
+      "Trycker man två gånger medan något sparas sparas det bara en gång.",
+      "Varningen om att procentsats saknas visas bara en gång."
+    ]
+  },
+  {
+    "id": "2026-11-29-kom-igang",
+    "date": "2026-11-29",
+    "title": "Kom igång-guide",
+    "items": [
+      "Första gången man öppnar appen fyller man i namn och Swish-nummer, så att den andra kan swisha direkt.",
+      "Sedan går appen kort igenom hur potten fungerar, vilken procentsats ni har, din inkomst och notiser.",
+      "En guide visar hur man lägger appen på hemskärmen på iPhone och Android."
+    ]
+  },
+  {
+    "id": "2026-11-29-kvitton",
+    "date": "2026-11-29",
+    "title": "Kvitton du kan kontrollera och rätta",
+    "items": [
+      "Kvittofotot sparas i en mapp i Google Drive, så att ni kan jämföra med varorna i efterhand.",
+      "Varor kan rättas, läggas till, tas bort och markeras som privata, både innan och efter att kvittot sparats."
+    ]
+  },
+  {
+    "id": "2026-11-29-design",
+    "date": "2026-11-29",
+    "title": "Ny design",
+    "items": [
+      "Nytt utseende med egna färger för er båda, tydligare siffror och en meny längst ner.",
+      "Ditt namn uppe till höger leder till Inställningar.",
+      "Följer telefonens ljusa eller mörka läge."
+    ]
+  },
+  {
+    "id": "2026-11-29-start",
+    "date": "2026-11-29",
+    "title": "Delad ekonomi är här",
+    "items": [
+      "Ni sätter båda in samma procent av era inkomster i en gemensam pott som ni handlar från.",
+      "Inkomster läggs in som prognos och bekräftas när pengarna kommit. Fast lön kan läggas in en gång och gäller varje månad.",
+      "Fota ett kvitto så läser appen av varorna, och du väljer vad som var gemensamt.",
+      "När skillnaden mellan er blir större än gränsen ni valt föreslår appen en swish, med beloppet ifyllt.",
+      "Notiser när den andra lägger in något, och påminnelser om inkomster som saknas.",
+      "Allt sparas i ert gemensamma Google-ark, och varje ändring loggas."
+    ]
+  }
+]

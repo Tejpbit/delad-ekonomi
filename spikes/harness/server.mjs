@@ -112,6 +112,10 @@ ${Object.entries(q.codes).map(([who, img]) => `<div><h2>${who}</h2><img src="${i
     res.setHeader('Content-Type', 'application/json');
     return res.end(JSON.stringify(pushes));
   }
+  if (appMode && url.pathname === '/version.json') {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify({ version: '__VERSION__' }));
+  }
   if (appMode && /^\/(dev\/)?config\.js$/.test(url.pathname)) {
     res.setHeader('Content-Type', 'text/javascript');
     res.setHeader('Cache-Control', 'no-store');

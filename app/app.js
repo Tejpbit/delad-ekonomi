@@ -144,19 +144,33 @@ function confirmDialog(text, yes = 'Ja') {
 const WRITES = new Set(['save', 'delete', 'setSetting', 'installReminders', 'subscribe']);
 let writing = false;
 
+let inFlight = 0;
+
+function loading(delta) {
+  inFlight = Math.max(0, inFlight + delta);
+  $('#progress').hidden = inFlight === 0;
+}
+
 async function api(action, body = {}, timeoutMs = 60000) {
-  if (WRITES.has(action)) {
+  loading(1);
+  try {
+    if (!WRITES.has(action)) return await request(action, body, timeoutMs);
     if (writing) throw new Error('Vänta, sparar fortfarande…');
     writing = true;
     document.body.classList.add('busy');
+    const btn = document.activeElement?.closest?.('button, .btn');
+    const label = btn ? btn.innerHTML : null;
+    if (btn) btn.innerHTML = '<span class="spinner"></span> Sparar…';
     try {
       return await request(action, body, timeoutMs);
     } finally {
       writing = false;
       document.body.classList.remove('busy');
+      if (btn && btn.isConnected && label !== null) btn.innerHTML = label;
     }
+  } finally {
+    loading(-1);
   }
-  return request(action, body, timeoutMs);
 }
 
 async function request(action, body, timeoutMs) {
@@ -216,7 +230,7 @@ async function mutate(action, body, done) {
 // ---------- routing ----------
 const route = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || '');
 
-const TITLES = { '': 'Översikt', inkomster: 'Inkomster', ny: 'Nytt köp', historik: 'Historik', installningar: 'Inställningar' };
+const TITLES = { '': 'Översikt', inkomster: 'Inkomster', ny: 'Nytt köp', historik: 'Historik', installningar: 'Inställningar', nyheter: 'Nyheter' };
 const WEEKDAYS = ['Söndag', 'Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag'];
 
 function setHeader(title, sub) {
@@ -245,7 +259,7 @@ function render() {
   setHeader(TITLES[r] ?? 'Översikt', r === '' ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}` : r === 'inkomster' && S.summary.percent !== null ? `${S.summary.percent} % går till potten` : '');
   $('#tabs').hidden = false;
   $$('#tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === r ? 'page' : 'false'));
-  const views = { '': overview, inkomster: incomes, ny: addExpense, historik: historyView, installningar: settings };
+  const views = { '': overview, inkomster: incomes, ny: addExpense, historik: historyView, installningar: settings, nyheter: newsView };
   (views[r] || overview)();
 }
 
@@ -384,7 +398,7 @@ function renderIntro() {
       ? `<p>${esc(nameOf(pEntry?.createdBy))} har satt <strong>${pct} %</strong> av varje inkomst från ${monthName(pEntry.month, true)}.</p>
          <p class="small muted">Har ni kommit överens om något annat kan du ändra det här eller senare under Inställningar.</p>
          <div class="actions"><button class="secondary" id="introChangePct">Ändra procentsats</button></div>`
-      : `<p>Hur stor del av varje inkomst ska gå till potten? Ni har samma procent båda två. Prata ihop er först om ${esc(o?.name || 'den andra')} inte redan har gjort det.</p>
+      : `<p>Hur stor del av varje inkomst ska gå till potten? Ni har samma procent båda två. Prata ihop er först om ${esc(o?.named ? o.name : 'din partner')} inte redan har gjort det.</p>
          <div class="grid2">
            <div><label for="introPct">Procent</label><input id="introPct" inputmode="decimal" placeholder="t.ex. 30"></div>
            <div><label for="introPctMonth">Från månad</label><input id="introPctMonth" type="month" value="${s.month}"></div>
@@ -434,7 +448,7 @@ function renderIntro() {
     const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window;
     const canPushHere = pushSupported && (!isIOS || isStandalone());
     view.innerHTML = introCard('Notiser', `
-      <p>Appen kan säga till när ${esc(o?.name || 'den andra')} lägger in något, när det är dags att swisha och när en inkomst saknas.</p>
+      <p>Appen kan säga till när ${esc(o?.named ? o.name : 'din partner')} lägger in något, när det är dags att swisha och när en inkomst saknas.</p>
       ${isStandalone() ? '' : installGuide({ dismissible: false }).replace('class="card install"', 'class="install-inline"')}
       ${canPushHere
         ? `<div class="actions"><button class="secondary" id="introPush">${S.push ? 'Notiser är på ✓' : 'Slå på notiser'}</button></div>`
@@ -614,6 +628,7 @@ function overview() {
 
   view.innerHTML = `
     ${installGuide({ dismissible: true })}
+    ${newsCard()}
     ${settle}
     ${alerts.join('')}
     ${pot}
@@ -1217,7 +1232,7 @@ function settings() {
       <p class="small">${S.push ? '✓ Notiser är på för minst en av dina enheter.' : 'Notiser är av.'}</p>
       ${pushSupported ? '' : '<p class="small muted">Den här webbläsaren stöder inte notiser. På iPhone: lägg till appen på hemskärmen först och öppna den därifrån.</p>'}
       <div class="actions">${pushSupported ? `<button id="push">${S.push ? 'Slå på för den här enheten igen' : 'Slå på notiser'}</button>` : ''}</div>
-      <p class="small muted">Du får en notis när ${esc(other()?.name || 'den andra')} lägger in något, när det är dags att swisha, och påminnelser om inkomster.</p>
+      <p class="small muted">Du får en notis när ${esc(other()?.named ? other().name : 'din partner')} lägger in något, när det är dags att swisha, och påminnelser om inkomster.</p>
       <p class="small">${S.reminders ? '✓ Dagliga påminnelser kl. 9 är aktiva.' : 'Dagliga påminnelser är inte aktiverade.'}</p>
       ${S.reminders ? '' : '<div class="actions"><button class="secondary" id="reminders">Aktivera påminnelser</button></div>'}
     </div>
@@ -1244,6 +1259,8 @@ function settings() {
       <label>Föreslå swish när skillnaden är minst (kr)</label>
       <input data-set="tröskel" inputmode="decimal" value="${krInput(S.threshold)}">
     </div>
+
+    <a class="alert news-link" href="#/nyheter"><span class="ic">${IC.history}</span><span class="txt"><strong>Nyheter i appen</strong><span>Vad som har ändrats och lagts till</span></span>${IC.chevron}</a>
 
     <div class="card">
       <h2>Utvecklarmeny</h2>
@@ -1328,12 +1345,70 @@ async function enablePush() {
   }
 }
 
+// ---------- new version ----------
+// The workflow publishes version.json next to the app; a different value than the
+// one baked into this file means a newer app is out.
+const APP_VERSION = '__VERSION__';
+
+async function checkVersion() {
+  try {
+    const res = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const { version } = await res.json();
+    if (version && version !== APP_VERSION) $('#update').hidden = false;
+  } catch {}
+}
+
+// ---------- news ----------
+let news = null;
+async function loadNews() {
+  if (news) return news;
+  try {
+    news = await (await fetch(`changelog.json?v=${APP_VERSION}`)).json();
+  } catch {
+    news = [];
+  }
+  return news;
+}
+
+function newsCard() {
+  if (!news || !news.length || load('newsSeen') === news[0].id) return '';
+  if (!load('newsSeen')) { store('newsSeen', news[0].id); return ''; }
+  return `<a class="alert news-link" href="#/nyheter"><span class="ic">${IC.history}</span><span class="txt"><strong>Nytt i appen: ${esc(news[0].title)}</strong><span>Läs vad som har ändrats</span></span>${IC.chevron}</a>`;
+}
+
+function newsView() {
+  if (!news) {
+    view.innerHTML = '<p class="empty"><span class="spinner"></span> Hämtar…</p>';
+    loadNews().then(() => route() === 'nyheter' && newsView());
+    return;
+  }
+  if (news.length) store('newsSeen', news[0].id);
+  const dateText = (d) => { const [y, m, day] = d.split('-'); return `${Number(day)} ${MONTHS[Number(m) - 1]} ${y}`; };
+  view.innerHTML = news.length
+    ? news.map((n) => `
+      <div class="card news">
+        <span class="small muted">${dateText(n.date)}</span>
+        <h2>${esc(n.title)}</h2>
+        <ul>${n.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+      </div>`).join('')
+    : '<div class="card"><p class="empty">Inga nyheter än.</p></div>';
+}
+
 // ---------- start ----------
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => token() && saveSwConfig()).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'push') refresh(true); });
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) refresh(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  checkVersion();
+  if (S) refresh(true);
+});
+$('#reloadApp').onclick = () => location.reload();
+setTimeout(checkVersion, 3000);
+setInterval(checkVersion, 5 * 60 * 1000);
+loadNews().then(() => { if (S && route() === '') render(); });
 $('#refresh').innerHTML = IC.refresh;
 $('#refresh').onclick = () => refresh();
 for (const [tab, icon] of [['', 'home'], ['inkomster', 'chart'], ['ny', 'plus'], ['historik', 'history']]) {

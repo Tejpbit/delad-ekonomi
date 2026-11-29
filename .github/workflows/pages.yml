@@ -26,6 +26,7 @@ jobs:
           cp -R spikes/pwa/. _site/dev/
       # Pages caches files for 10 minutes; versioned script URLs keep index.html and its scripts in step.
       - run: find _site -name '*.html' -o -name '*.js' | xargs sed -i "s/__VERSION__/${GITHUB_SHA::8}/g"
+      - run: echo "{\"version\":\"${GITHUB_SHA::8}\"}" > _site/version.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
