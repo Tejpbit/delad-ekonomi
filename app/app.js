@@ -27,6 +27,24 @@ if (location.hash.startsWith('#token=')) {
   history.replaceState(null, '', location.pathname + '#/');
 }
 
+// ---------- platform ----------
+const UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(UA);
+const isIOSSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(UA);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (S) render();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  store('installHidden', '1');
+  if (S) render();
+});
+
 // ---------- formatting ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -159,14 +177,17 @@ function renderLogin(error) {
   view.innerHTML = `
     <div class="card">
       <h2>Logga in</h2>
-      <p class="muted">Öppna din personliga länk, eller klistra in din kod här.</p>
+      <p class="muted">Öppna din personliga länk, eller klistra in länken eller koden här.${isStandalone() && isIOS ? ' Lade du nyss till appen på hemskärmen? Klistra in inloggningen du kopierade.' : ''}</p>
       ${error && token() ? `<p class="neg small">${esc(error)}</p>` : ''}
-      <label for="tok">Kod</label>
+      <label for="tok">Länk eller kod</label>
       <input id="tok" autocomplete="off" value="${esc(token())}">
       <div class="actions"><button id="go">Logga in</button></div>
     </div>`;
   $('#go').onclick = () => {
-    store('token', $('#tok').value.trim());
+    const v = $('#tok').value.trim();
+    const m = v.match(/#token=([^&\s]+)/);
+    store('token', m ? decodeURIComponent(m[1]) : v);
+    saveSwConfig().catch(() => {});
     refresh();
   };
 }
@@ -191,6 +212,69 @@ function renderWelcome() {
     if (!name) return;
     await mutate('setSetting', { key: 'namn:' + S.me, value: name }, `Hej ${name}!`);
   };
+}
+
+// ---------- install guide ----------
+// The home-screen app on iPhone does not share storage with Safari, so the person
+// copies their login link before installing and pastes it on first start.
+function loginLink() {
+  return `${location.origin}${location.pathname}#token=${encodeURIComponent(token())}`;
+}
+
+function installGuide({ dismissible }) {
+  if (isStandalone()) return '';
+  if (dismissible && load('installHidden') === '1') return '';
+  let body;
+  if (isIOS) {
+    body = `
+      ${isIOSSafari ? '' : '<p><strong>Öppna sidan i Safari först.</strong> Kopiera länken nedan och klistra in den i Safari.</p>'}
+      <ol class="steps">
+        <li><strong>Kopiera din inloggning</strong> med knappen nedan. Appen på hemskärmen loggar inte in av sig själv första gången.</li>
+        <li>Tryck på <strong>Dela</strong> <span class="kbd">⬆︎</span> längst ner i Safari.</li>
+        <li>Välj <strong>Lägg till på hemskärmen</strong> och tryck <strong>Lägg till</strong>.</li>
+        <li>Öppna <strong>Ekonomi</strong> från hemskärmen och klistra in det du kopierade.</li>
+        <li>Slå på notiser under Inställningar. Det fungerar bara i appen på hemskärmen (iOS 16.4 eller senare).</li>
+      </ol>
+      <div class="actions"><button class="secondary" data-copy>Kopiera inloggning</button></div>`;
+  } else if (isAndroid || installPrompt) {
+    body = `
+      ${installPrompt ? '<div class="actions"><button data-install>Installera appen</button></div>' : `
+      <ol class="steps">
+        <li>Tryck på menyn <strong>⋮</strong> uppe till höger i Chrome.</li>
+        <li>Välj <strong>Installera app</strong> (eller <strong>Lägg till på startskärmen</strong>).</li>
+        <li>Öppna <strong>Ekonomi</strong> från startskärmen.</li>
+      </ol>`}
+      <p class="small muted">Du förblir inloggad i den installerade appen.</p>`;
+  } else {
+    body = `<p class="small">Öppna din länk på telefonen för att installera appen där.</p>
+      <div class="actions"><button class="secondary" data-copy>Kopiera inloggningslänk</button></div>`;
+  }
+  return `
+    <div class="card install">
+      <h2>Lägg appen på hemskärmen</h2>
+      <p class="small muted">Då öppnas den som en vanlig app och kan skicka notiser.</p>
+      ${body}
+      ${dismissible ? '<div class="actions"><button class="link" data-hide-install>Visa inte igen</button></div>' : ''}
+    </div>`;
+}
+
+function bindInstallGuide() {
+  $$('[data-copy]').forEach((b) => (b.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(loginLink());
+      toast('Inloggningen är kopierad');
+    } catch {
+      dialog(`<h2>Kopiera inloggningen</h2><p class="small muted">Markera och kopiera texten.</p><textarea rows="4" readonly>${esc(loginLink())}</textarea><div class="actions"><button data-close>Klar</button></div>`, (d) => $('textarea', d).select());
+    }
+  }));
+  $$('[data-install]').forEach((b) => (b.onclick = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    render();
+  }));
+  $$('[data-hide-install]').forEach((b) => (b.onclick = () => { store('installHidden', '1'); render(); }));
 }
 
 // ---------- overview ----------
@@ -273,6 +357,7 @@ function overview() {
   const recent = S.entries.filter((e) => !e.deleted && e.type !== 'procent').sort((a, b) => b.id - a.id).slice(0, 5);
 
   view.innerHTML = `
+    ${installGuide({ dismissible: true })}
     ${settle}
     ${alerts.map((a) => `<div class="card warn small">${a}</div>`).join('')}
     ${pot}
@@ -282,6 +367,7 @@ function overview() {
       <div class="actions"><a class="btn secondary" href="#/historik">Visa allt</a></div></div>`;
 
   bindEntryRows();
+  bindInstallGuide();
   $('#paid')?.addEventListener('click', () => recordSwish(S.me, set.to, set.amount));
   $('#received')?.addEventListener('click', () => recordSwish(set.from, S.me, set.amount));
 }
@@ -726,6 +812,7 @@ function settings() {
   const pcts = S.entries.filter((e) => e.type === 'procent' && !e.deleted).sort((a, b) => (a.month < b.month ? 1 : -1));
   const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window;
   view.innerHTML = `
+    ${installGuide({ dismissible: false })}
     <div class="card">
       <h2>Notiser</h2>
       <p class="small">${S.push ? '✓ Notiser är på för minst en av dina enheter.' : 'Notiser är av.'}</p>
@@ -773,6 +860,7 @@ function settings() {
     const value = key === 'tröskel' ? String((parseKr(inp.value) ?? 0) / 100) : inp.value;
     mutate('setSetting', { key, value }, 'Sparat');
   }));
+  bindInstallGuide();
   $('#push')?.addEventListener('click', enablePush);
   $('#reminders')?.addEventListener('click', () => mutate('installReminders', {}, 'Påminnelser aktiverade'));
   $('#newPct').onclick = () => percentDialog(null);
