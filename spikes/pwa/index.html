@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ekonomi – test</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2f5d50">
+<style>
+  :root { --bg:#f4f1ea; --card:#fff; --ink:#1d2a26; --muted:#6b7570; --accent:#2f5d50; --ok:#2e7d4f; --bad:#b3412e; --line:#e3ded3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151a18; --card:#1f2623; --ink:#e8ece9; --muted:#9aa39f; --accent:#7fb8a4; --ok:#6fcf97; --bad:#ef8a73; --line:#2d3532; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system, system-ui, sans-serif; padding: env(safe-area-inset-top) 16px 40px; }
+  h1 { font-size:22px; margin:20px 0 4px; }
+  h2 { font-size:17px; margin:0 0 8px; }
+  .sub { color:var(--muted); font-size:14px; margin:0 0 16px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin:12px 0; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
+  button, .btn { display:inline-block; font:inherit; font-weight:600; padding:11px 16px; border-radius:10px; border:0; background:var(--accent); color:#fff; margin:10px 8px 0 0; text-decoration:none; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .status { font-size:14px; margin-top:10px; }
+  .status div { padding:2px 0; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); padding:10px; border-radius:8px; font-size:12px; max-height:260px; overflow:auto; }
+  .item { display:flex; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  .item input[type=checkbox] { width:auto; }
+  .item .name { flex:1; }
+  .item .price { font-variant-numeric: tabular-nums; }
+  .total { font-weight:700; margin-top:10px; }
+  img.preview { max-width:100%; border-radius:8px; margin-top:10px; }
+</style>
+</head>
+<body>
+<h1>Ekonomi – testsida</h1>
+<p class="sub">Tre saker att testa: notiser, Swish-länk och kvittoläsning.</p>
+
+<section>
+  <h2>Inställningar</h2>
+  <label for="api">API-adress</label>
+  <input id="api" autocomplete="off">
+  <label for="token">Token</label>
+  <input id="token" autocomplete="off">
+  <button id="save">Spara</button>
+</section>
+
+<section>
+  <h2>1. Notiser</h2>
+  <div class="status" id="pushStatus"></div>
+  <button id="enablePush">Aktivera notiser</button>
+  <button id="testPush" class="secondary">Skicka testnotis nu</button>
+  <button id="delayedPush" class="secondary">Skicka om 30 s</button>
+  <div class="status" id="pushLog"></div>
+</section>
+
+<section>
+  <h2>2. Swish-länk</h2>
+  <label for="swNum">Mottagarens Swish-nummer</label>
+  <input id="swNum" inputmode="tel" placeholder="0701234567">
+  <label for="swAmt">Belopp</label>
+  <input id="swAmt" inputmode="decimal" value="1">
+  <label for="swMsg">Meddelande</label>
+  <input id="swMsg" value="Ekonomi test">
+  <a class="btn" id="swLinkA" href="#">Öppna Swish (format A)</a>
+  <a class="btn" id="swLinkB" href="#">Öppna Swish (format B)</a>
+  <p class="sub" style="margin-top:10px">Du behöver inte betala, bara se om Swish öppnas med nummer, belopp och meddelande ifyllda. Avbryt sedan.</p>
+</section>
+
+<section>
+  <h2>3. Kvitto</h2>
+  <input type="file" id="receipt" accept="image/*">
+  <div class="status" id="ocrStatus"></div>
+  <img class="preview" id="preview" hidden alt="">
+  <div id="items"></div>
+  <div class="total" id="total"></div>
+  <details><summary>Råtext</summary><pre id="raw"></pre></details>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

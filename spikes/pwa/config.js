@@ -1,0 +1,1 @@
+window.EKONOMI_API = '';
