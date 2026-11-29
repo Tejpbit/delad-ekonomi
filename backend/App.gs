@@ -15,8 +15,19 @@ function people() {
   });
 }
 
+// The admin (who may set the Gemini key or move data between person keys) is the
+// person in ADMIN, or else the first person in TOKENS.
+function adminUser() {
+  return props().getProperty('ADMIN') || people()[0];
+}
+
+// Names are registered in the app and kept in the sheet ("Inställningar", namn:<key>);
+// until then a person is "Person 1" / "Person 2".
 function nameOf(person, settings) {
-  return (settings || Store.settings())['namn:' + person] || person;
+  var name = (settings || Store.settings())['namn:' + person];
+  if (name) return name;
+  var i = people().indexOf(person);
+  return i >= 0 ? 'Person ' + (i + 1) : person;
 }
 
 function kr(ore) {
@@ -43,6 +54,9 @@ function handleAppAction(user, req) {
       return withLock(function () { return changeSetting(user, String(req.key || ''), req.value); });
     case 'installReminders':
       return withLock(function () { installReminders(); return buildState(user); });
+    case 'renamePeople':
+      if (user !== adminUser()) return { ok: false, error: 'only admin' };
+      return withLock(function () { renamePeople(req.map || {}); return buildState(req.map[user] || user); });
     default:
       return null;
   }
@@ -71,7 +85,7 @@ function buildState(user) {
     me: user,
     today: today(),
     people: ps.map(function (p) {
-      return { key: p, name: nameOf(p, settings), swish: settings['swish:' + p] || '' };
+      return { key: p, name: nameOf(p, settings), named: !!settings['namn:' + p], swish: settings['swish:' + p] || '' };
     }),
     threshold: settings['tröskel'] ? Math.round(Number(settings['tröskel']) * 100) : DEFAULT_THRESHOLD,
     entries: entries,
@@ -241,4 +255,49 @@ function changeSetting(user, key, value) {
   Store.setSetting(key, v);
   Store.log(user, 'inställning', null, { key: key, value: before === undefined ? '' : before }, { key: key, value: v });
   return buildState(user);
+}
+
+// Moves everything from one person key to another (e.g. from a name to a neutral key):
+// tokens, push subscriptions, queued messages, reminders, settings and sheet rows.
+function renamePeople(map) {
+  var rename = function (v) { return Object.prototype.hasOwnProperty.call(map, v) ? map[v] : v; };
+  var tokens = readJson('TOKENS', {});
+  Object.keys(tokens).forEach(function (t) { tokens[t] = rename(tokens[t]); });
+  props().setProperty('TOKENS', JSON.stringify(tokens));
+
+  var subs = readJson('SUBSCRIPTIONS', {});
+  Object.keys(subs).forEach(function (k) { subs[k].user = rename(subs[k].user); });
+  props().setProperty('SUBSCRIPTIONS', JSON.stringify(subs));
+
+  ['INBOX', 'REMINDED'].forEach(function (key) {
+    var obj = readJson(key, null);
+    if (!obj) return;
+    var out = {};
+    Object.keys(obj).forEach(function (k) { out[rename(k)] = obj[k]; });
+    props().setProperty(key, JSON.stringify(out));
+  });
+  var settle = readJson('SETTLE_NOTIFIED', null);
+  if (settle) {
+    settle.from = rename(settle.from);
+    props().setProperty('SETTLE_NOTIFIED', JSON.stringify(settle));
+  }
+  if (props().getProperty('ADMIN')) props().setProperty('ADMIN', rename(props().getProperty('ADMIN')));
+
+  var settings = Store.settings();
+  Object.keys(settings).forEach(function (k) {
+    var m = k.match(/^(namn|swish):(.+)$/);
+    if (m && rename(m[2]) !== m[2]) {
+      Store.setSetting(m[1] + ':' + rename(m[2]), settings[k]);
+      Store.setSetting(k, '');
+    }
+  });
+
+  Store.entries().forEach(function (e) {
+    var changed = false;
+    ['person', 'from', 'to', 'createdBy', 'changedBy'].forEach(function (f) {
+      if (e[f] && rename(e[f]) !== e[f]) { e[f] = rename(e[f]); changed = true; }
+    });
+    if (changed) Store.writeEntry(e);
+  });
+  Store.log(rename(Object.keys(map)[0]), 'personnycklar', null, null, { map: map });
 }

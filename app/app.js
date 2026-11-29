@@ -143,6 +143,7 @@ const route = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || '');
 
 function render() {
   if (!S) return;
+  if (!S.people.find((p) => p.key === S.me)?.named) return renderWelcome();
   const r = route();
   $('#tabs').hidden = false;
   $$('#tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === r ? 'page' : 'false'));
@@ -167,6 +168,28 @@ function renderLogin(error) {
   $('#go').onclick = () => {
     store('token', $('#tok').value.trim());
     refresh();
+  };
+}
+
+// ---------- first login ----------
+function renderWelcome() {
+  $('#tabs').hidden = true;
+  view.innerHTML = `
+    <div class="card">
+      <h2>Välkommen!</h2>
+      <p>Vad heter du? Namnet visas för er båda och sparas i ert gemensamma Google-ark.</p>
+      <form>
+        <label for="myName">Ditt namn</label>
+        <input id="myName" name="name" autocomplete="given-name" required maxlength="40">
+        <div class="actions"><button>Fortsätt</button></div>
+      </form>
+    </div>`;
+  $('#myName').focus();
+  $('form', view).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = $('#myName').value.trim();
+    if (!name) return;
+    await mutate('setSetting', { key: 'namn:' + S.me, value: name }, `Hej ${name}!`);
   };
 }
 

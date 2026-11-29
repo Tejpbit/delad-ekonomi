@@ -17,13 +17,17 @@ const next = addMonths(thisMonth, 1);
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const errors = [];
-async function person(token) {
+async function person(token, name) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errors.push(m.text()); });
   page.on('response', (r) => { if (r.status() >= 400 && !/favicon\.ico$/.test(r.url())) errors.push(`${r.status()} ${r.url()}`); });
   await page.goto(`${base}/#token=${token}`);
+  await page.waitForSelector('#myName');
+  await shot(page, 'valkommen-' + name);
+  await page.fill('#myName', name);
+  await page.click('form button');
   await page.waitForSelector('#tabs:not([hidden])');
   return page;
 }
@@ -37,7 +41,7 @@ async function toastSays(page, re) {
 }
 const text = (page, sel) => page.textContent(sel);
 
-const a = await person('test-token-a');
+const a = await person('test-token-a', 'Alex');
 await shot(a, 'oversikt-tom');
 
 // Settings: percentage, names, swish numbers
@@ -47,11 +51,11 @@ await a.fill('dialog input[name="pct"]', '30');
 await a.fill('dialog input[name="month"]', prev2);
 await a.click('dialog button:not([type])');
 await toastSays(a, /Procentsats sparad/);
-await a.fill('input[data-set="swish:Alex"]', '0701112233');
-await a.dispatchEvent('input[data-set="swish:Alex"]', 'change');
+await a.fill('input[data-set="swish:p1"]', '0701112233');
+await a.dispatchEvent('input[data-set="swish:p1"]', 'change');
 await toastSays(a, /Sparat/);
-await a.fill('input[data-set="swish:Kim"]', '0704445566');
-await a.dispatchEvent('input[data-set="swish:Kim"]', 'change');
+await a.fill('input[data-set="swish:p2"]', '0704445566');
+await a.dispatchEvent('input[data-set="swish:p2"]', 'change');
 await toastSays(a, /Sparat/);
 await shot(a, 'installningar');
 assert.match(await text(a, '#view'), /30 %/);
@@ -65,17 +69,17 @@ async function income(page, person, month, { forecast, amount }) {
   await page.click('dialog button:not([type])');
   await toastSays(page, /Inkomst bekräftad|Prognos sparad/);
 }
-await income(a, 'Alex', prev2, { amount: '40 000' });
-await income(a, 'Alex', prev, { amount: '0' });
-await income(a, 'Alex', thisMonth, { forecast: '35000' });
-await income(a, 'Alex', next, { forecast: '35000' });
+await income(a, 'p1', prev2, { amount: '40 000' });
+await income(a, 'p1', prev, { amount: '0' });
+await income(a, 'p1', thisMonth, { forecast: '35000' });
+await income(a, 'p1', next, { forecast: '35000' });
 
 // Kim
-const b = await person('test-token-b');
-await income(b, 'Kim', prev2, { amount: '0' });
-await income(b, 'Kim', prev, { amount: '25000' });
+const b = await person('test-token-b', 'Kim');
+await income(b, 'p2', prev2, { amount: '0' });
+await income(b, 'p2', prev, { amount: '25000' });
 await b.click('a[data-tab="inkomster"]');
-await b.click(`.cell[data-p="Kim"][data-m="${thisMonth}"]`);
+await b.click(`.cell[data-p="p2"][data-m="${thisMonth}"]`);
 await b.fill('dialog input[name="forecast"]', '20000');
 assert.match(await text(b, '#topot'), /30 % till potten: 6 000 kr/);
 await shot(b, 'inkomst-dialog');
@@ -171,9 +175,9 @@ await a.fill('dialog input[name="amount"]', '30 000');
 await a.fill('dialog input[name="month"]', thisMonth);
 await a.click('dialog button:not([type])');
 await toastSays(a, /Fast inkomst sparad/);
-assert.match(await text(a, `.cell[data-p="Alex"][data-m="${thisMonth}"]`), /fast ✓\s*30 000 kr/);
-assert.match(await text(a, `.cell[data-p="Alex"][data-m="${addMonths(thisMonth, 2)}"]`), /fast\s*30 000 kr/);
-await a.click(`.cell[data-p="Alex"][data-m="${thisMonth}"]`);
+assert.match(await text(a, `.cell[data-p="p1"][data-m="${thisMonth}"]`), /fast ✓\s*30 000 kr/);
+assert.match(await text(a, `.cell[data-p="p1"][data-m="${addMonths(thisMonth, 2)}"]`), /fast\s*30 000 kr/);
+await a.click(`.cell[data-p="p1"][data-m="${thisMonth}"]`);
 assert.match(await text(a, 'dialog'), /Fast inkomst 30 000 kr gäller den här månaden och räknas som bekräftad/);
 await shot(a, 'fast-inkomst-dialog');
 await a.click('dialog [data-close]');

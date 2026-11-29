@@ -7,7 +7,7 @@ echo
 API=$(sed -E "s/.*'(.*)'.*/\1/" spikes/pwa/config.js)
 GEMINI_KEY="$GEMINI_KEY" node -e '
 const t = require("./.secrets/tokens.json");
-const token = Object.keys(t).find((k) => t[k] === "Alex");
+const token = Object.keys(t).find((k) => t[k] === "p1");
 process.stdout.write(JSON.stringify({ action: "setGeminiKey", token, key: process.env.GEMINI_KEY }));
 ' | curl -sL -H "Content-Type: text/plain" --data-binary @- "$API"
 echo

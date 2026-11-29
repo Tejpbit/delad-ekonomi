@@ -9,7 +9,7 @@ const root = path.join(import.meta.dirname, '..', '..');
 const dir = path.join(import.meta.dirname, 'receipts');
 const api = fs.readFileSync(path.join(root, 'spikes/pwa/config.js'), 'utf8').match(/'(.*)'/)[1];
 const tokens = JSON.parse(fs.readFileSync(path.join(root, '.secrets/tokens.json'), 'utf8'));
-const token = Object.keys(tokens).find((k) => tokens[k] === 'Alex');
+const token = Object.keys(tokens).find((k) => tokens[k] === 'p1');
 const expected = fs.existsSync(path.join(dir, 'expected.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'expected.json'), 'utf8')) : {};
 const showLines = process.argv.includes('--lines');
 

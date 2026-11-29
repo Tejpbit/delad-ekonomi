@@ -67,7 +67,7 @@ function doPost(e) {
   }
 
   if (req.action === 'setGeminiKey') {
-    if (user !== (props().getProperty('ADMIN') || 'Alex')) return json({ ok: false, error: 'only admin' });
+    if (user !== adminUser()) return json({ ok: false, error: 'only admin' });
     props().setProperty('GEMINI_KEY', req.key);
     return json({ ok: true, models: geminiModels() });
   }

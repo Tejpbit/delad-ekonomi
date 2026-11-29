@@ -13,7 +13,7 @@ const port = Number(process.argv[2] || 8787);
 const appMode = process.argv.includes('--app');
 const propsFile = path.join(import.meta.dirname, appMode ? '.app-props.json' : '.props.json');
 if (!fs.existsSync(propsFile)) {
-  fs.writeFileSync(propsFile, JSON.stringify({ TOKENS: JSON.stringify({ 'test-token-a': 'Alex', 'test-token-b': appMode ? 'Kim' : 'Partner' }), ...(appMode ? { GEMINI_KEY: 'fake' } : {}) }));
+  fs.writeFileSync(propsFile, JSON.stringify({ TOKENS: JSON.stringify({ 'test-token-a': 'p1', 'test-token-b': 'p2' }), ...(appMode ? { GEMINI_KEY: 'fake' } : {}) }));
 }
 const pushes = [];
 

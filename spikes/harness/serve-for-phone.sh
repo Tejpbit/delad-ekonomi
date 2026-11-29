@@ -18,6 +18,6 @@ const qr = require("qrcode"), fs = require("fs");
 const [a, b] = fs.readFileSync(".tokens", "utf8").trim().split("\n");
 const url = process.argv[1];
 Promise.all([a, b].map((t) => qr.toDataURL(url + "/#token=" + t, { width: 420, margin: 2 })))
-  .then(([qa, qb]) => fs.writeFileSync(".qr.json", JSON.stringify({ url, codes: { Alex: qa, Partner: qb } })));
+  .then(([qa, qb]) => fs.writeFileSync(".qr.json", JSON.stringify({ url, codes: { "Person 1": qa, "Person 2": qb } })));
 ' "$URL"
 wait $SRV

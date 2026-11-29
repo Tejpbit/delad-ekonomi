@@ -15,10 +15,10 @@ const gas = createAppsScript({
   },
 });
 const { ctx, store, sheets, triggers } = gas;
-store.TOKENS = JSON.stringify({ ta: 'Alex', tb: 'Kim' });
+store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
 store.SUBSCRIPTIONS = JSON.stringify({
-  'https://push.example/a': { user: 'Alex', subscription: { endpoint: 'https://push.example/a' } },
-  'https://push.example/b': { user: 'Kim', subscription: { endpoint: 'https://push.example/b' } },
+  'https://push.example/a': { user: 'p1', subscription: { endpoint: 'https://push.example/a' } },
+  'https://push.example/b': { user: 'p2', subscription: { endpoint: 'https://push.example/b' } },
 });
 
 function call(token, body) {
@@ -27,19 +27,23 @@ function call(token, body) {
 const save = (token, entry) => call(token, { action: 'save', entry });
 const inbox = (who) => JSON.parse(store.INBOX)[who].at(-1);
 const queued = (who) => JSON.parse(store.INBOX)[who].map((m) => m.body).join('\n');
-const pushedTo = (who) => pushes.filter((u) => u.endsWith(who === 'Alex' ? '/a' : '/b')).length;
+const pushedTo = (who) => pushes.filter((u) => u.endsWith(who === 'p1' ? '/a' : '/b')).length;
 let step = 0;
 const ok = (name) => console.log(`✓ ${++step} ${name}`);
 
 // Empty state
 let s = call('ta', { action: 'state' });
 assert.equal(s.ok, true);
-assert.equal(s.me, 'Alex');
-assert.deepEqual(s.people.map((p) => p.key), ['Alex', 'Kim']);
+assert.equal(s.me, 'p1');
+assert.deepEqual(s.people.map((p) => p.key), ['p1', 'p2']);
 assert.equal(s.threshold, 50000);
+assert.deepEqual(s.people.map((p) => [p.name, p.named]), [['Person 1', false], ['Person 2', false]]);
+call('ta', { action: 'setSetting', key: 'namn:p1', value: 'Alex' });
+s = call('tb', { action: 'setSetting', key: 'namn:p2', value: 'Kim' });
+assert.deepEqual(s.people.map((p) => [p.name, p.named]), [['Alex', true], ['Kim', true]]);
 assert.equal(s.summary.pot.in, 0);
 assert.equal(s.summary.settlement, null);
-ok('empty state');
+ok('empty state; names registered in the app');
 
 assert.equal(call('nope', { action: 'state' }).ok, false);
 ok('bad token rejected');
@@ -49,9 +53,9 @@ s = save('ta', { type: 'procent', month: '2026-01', amount: 3000 });
 assert.equal(s.ok, true, s.error);
 assert.equal(s.saved, 1);
 assert.equal(s.summary.percent, 30);
-assert.equal(inbox('Kim').body, 'procentsats 30 % från 2026-01 (#1)');
-assert.equal(pushedTo('Kim'), 1);
-assert.equal(pushedTo('Alex'), 0);
+assert.equal(inbox('p2').body, 'procentsats 30 % från 2026-01 (#1)');
+assert.equal(pushedTo('p2'), 1);
+assert.equal(pushedTo('p1'), 0);
 ok('percentage saved, other person notified');
 
 // Incomes: one person earns in January, the other in February
@@ -72,25 +76,25 @@ assert.equal(s.summary.pot.left, 900000);
 assert.deepEqual([a.share, b.share], [600000, 300000]);
 assert.deepEqual([a.balance, b.balance], [-300000, 300000]);
 assert.deepEqual([a.potHeld, b.potHeld], [600000, 300000]);
-assert.deepEqual(s.summary.settlement, { from: 'Alex', to: 'Kim', amount: 300000 });
-ok('costs split by contribution; Alex owes Kim 3 000 kr');
+assert.deepEqual(s.summary.settlement, { from: 'p1', to: 'p2', amount: 300000 });
+ok('costs split by contribution; p1 owes p2 3 000 kr');
 
-assert.equal(inbox('Alex').title, 'Dags att swisha');
-assert.match(inbox('Alex').body, /Swisha 3 000 kr till Kim/);
+assert.equal(inbox('p1').title, 'Dags att swisha');
+assert.match(inbox('p1').body, /Swisha 3 000 kr till Kim/);
 const settleNote = JSON.parse(store.SETTLE_NOTIFIED);
 assert.equal(settleNote.amount, 300000);
 ok('debtor gets a swish nudge above the threshold');
 
 // A small new expense does not nudge again
-const before = pushedTo('Alex');
+const before = pushedTo('p1');
 save('tb', { type: 'utlagg', date: '2026-02-04', amount: 1000, store: 'Kiosk' });
-assert.equal(pushedTo('Alex'), before + 1);
-assert.match(inbox('Alex').body, /utlägg 10 kr på Kiosk/);
+assert.equal(pushedTo('p1'), before + 1);
+assert.match(inbox('p1').body, /utlägg 10 kr på Kiosk/);
 assert.deepEqual(JSON.parse(store.SETTLE_NOTIFIED), settleNote);
 ok('no repeated nudge for a small change');
 
 // Settling with Swish
-s = save('ta', { type: 'swish', to: 'Kim', amount: 300667 });
+s = save('ta', { type: 'swish', to: 'p2', amount: 300667 });
 assert.equal(s.summary.settlement, null);
 assert.equal(store.SETTLE_NOTIFIED, undefined);
 ok('swish settles the difference');
@@ -101,38 +105,38 @@ const forecastId = s.saved;
 assert.deepEqual(s.summary.forecast, [{ month: '2026-03', amount: 1050000 }]);
 s = save('ta', { type: 'inkomst', month: '2026-03', forecast: 3500000, amount: 3600000 });
 assert.equal(s.saved, forecastId);
-assert.equal(s.entries.filter((e) => e.type === 'inkomst' && e.person === 'Alex' && e.month === '2026-03').length, 1);
+assert.equal(s.entries.filter((e) => e.type === 'inkomst' && e.person === 'p1' && e.month === '2026-03').length, 1);
 ok('one income entry per person and month (upsert)');
 
 // Missing incomes and reminders
 s = call('tb', { action: 'state' });
-assert.deepEqual(s.summary.missing.filter((m) => m.person === 'Kim').map((m) => m.kind + ' ' + m.month), ['prognos 2026-03', 'prognos 2026-04']);
-assert.deepEqual(s.summary.missing.filter((m) => m.person === 'Alex').map((m) => m.kind + ' ' + m.month), ['prognos 2026-04']);
-const sB = pushedTo('Kim');
+assert.deepEqual(s.summary.missing.filter((m) => m.person === 'p2').map((m) => m.kind + ' ' + m.month), ['prognos 2026-03', 'prognos 2026-04']);
+assert.deepEqual(s.summary.missing.filter((m) => m.person === 'p1').map((m) => m.kind + ' ' + m.month), ['prognos 2026-04']);
+const sB = pushedTo('p2');
 ctx.daily();
-assert.equal(pushedTo('Kim'), sB + 1);
-assert.equal(inbox('Kim').title, 'Påminnelse');
-assert.match(inbox('Kim').body, /inkomstprognos för mars/);
+assert.equal(pushedTo('p2'), sB + 1);
+assert.equal(inbox('p2').title, 'Påminnelse');
+assert.match(inbox('p2').body, /inkomstprognos för mars/);
 ctx.daily();
-assert.equal(pushedTo('Kim'), sB + 1);
+assert.equal(pushedTo('p2'), sB + 1);
 clock = new Date('2026-03-14T08:00:00Z');
 ctx.daily();
-assert.equal(pushedTo('Kim'), sB + 2);
+assert.equal(pushedTo('p2'), sB + 2);
 ok('daily reminder for missing forecast, at most every 3 days');
 
 clock = new Date('2026-04-02T08:00:00Z');
 s = call('tb', { action: 'state' });
-assert.ok(s.summary.missing.some((m) => m.person === 'Kim' && m.kind === 'bekräfta' && m.month === '2026-03'));
+assert.ok(s.summary.missing.some((m) => m.person === 'p2' && m.kind === 'bekräfta' && m.month === '2026-03'));
 ctx.daily();
-assert.match(inbox('Kim').body, /Bekräfta din inkomst för mars/);
+assert.match(inbox('p2').body, /Bekräfta din inkomst för mars/);
 ok('unconfirmed past month asks for confirmation');
 
 // Editing and deleting
 const ica = s.entries.find((e) => e.store === 'ICA');
 s = save('tb', { id: ica.id, type: 'utlagg', date: '2026-01-15', amount: 350000, store: 'ICA Maxi' });
 assert.equal(s.entries.find((e) => e.id === ica.id).amount, 350000);
-assert.equal(s.entries.find((e) => e.id === ica.id).changedBy, 'Kim');
-assert.match(queued('Alex'), /ändrade utlägg 3 500 kr på ICA Maxi/);
+assert.equal(s.entries.find((e) => e.id === ica.id).changedBy, 'p2');
+assert.match(queued('p1'), /ändrade utlägg 3 500 kr på ICA Maxi/);
 s = call('ta', { action: 'delete', id: ica.id });
 assert.ok(s.entries.find((e) => e.id === ica.id).deleted);
 assert.equal(s.summary.pot.spent, 601000);
@@ -142,7 +146,7 @@ ok('edit and soft delete are logged and excluded from sums');
 
 // The sheet keeps months and amounts as text
 const header = sheets['Poster'][0];
-const row = sheets['Poster'].find((r) => r[1] === 'inkomst' && r[4] === '2026-01' && r[2] === 'Alex');
+const row = sheets['Poster'].find((r) => r[1] === 'inkomst' && r[4] === '2026-01' && r[2] === 'p1');
 assert.equal(row[header.indexOf('månad')], '2026-01');
 assert.equal(row[header.indexOf('belopp')], '40000.00');
 ok('sheet stores readable text (2026-01, 40000.00)');
@@ -158,7 +162,7 @@ for (const [entry, msg] of [
   [{ type: 'utlagg', date: '2026-13-01', amount: 100 }, /datum/],
   [{ type: 'utlagg', date: '2026-01-01', amount: 0 }, /belopp/],
   [{ type: 'inkomst', month: '2026-01' }, /prognos eller faktisk/],
-  [{ type: 'swish', to: 'Alex', amount: 100 }, /mottagare/],
+  [{ type: 'swish', to: 'p1', amount: 100 }, /mottagare/],
   [{ type: 'procent', month: '2026-01', amount: 20000 }, /0–100/],
   [{ type: 'hack' }, /posttyp/],
 ]) {
@@ -169,10 +173,10 @@ for (const [entry, msg] of [
 ok('invalid entries are rejected with a Swedish message');
 
 // Settings
-s = call('ta', { action: 'setSetting', key: 'namn:Kim', value: 'Kim' });
-assert.equal(s.people.find((p) => p.key === 'Kim').name, 'Kim');
-s = call('ta', { action: 'setSetting', key: 'swish:Kim', value: '070-123 45 67' });
-assert.equal(s.people.find((p) => p.key === 'Kim').swish, '0701234567');
+s = call('ta', { action: 'setSetting', key: 'namn:p2', value: 'Kim' });
+assert.equal(s.people.find((p) => p.key === 'p2').name, 'Kim');
+s = call('ta', { action: 'setSetting', key: 'swish:p2', value: '070-123 45 67' });
+assert.equal(s.people.find((p) => p.key === 'p2').swish, '0701234567');
 s = call('ta', { action: 'setSetting', key: 'tröskel', value: '250' });
 assert.equal(s.threshold, 25000);
 assert.equal(call('ta', { action: 'setSetting', key: 'TOKENS', value: 'x' }).ok, false);
@@ -196,17 +200,17 @@ ok('rounding and formatting');
 // Fixed monthly income: counts as confirmed, can be overridden per month, can end
 {
   const g = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), now: () => new Date('2026-06-15T08:00:00Z'), fetchStub: () => ({ status: 201, body: '' }) });
-  g.store.TOKENS = JSON.stringify({ ta: 'Alex', tb: 'Kim' });
+  g.store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
   const c = (t, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
   c('ta', { action: 'save', entry: { type: 'procent', month: '2026-01', amount: 2000 } });
   let r = c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-03', amount: 3000000 } });
   assert.equal(r.ok, true, r.error);
   const ruleId = r.saved;
-  const alex = (st) => st.summary.persons.find((p) => p.key === 'Alex');
+  const alex = (st) => st.summary.persons.find((p) => p.key === 'p1');
   // March..June confirmed at 30 000 → 4 × 6 000 owed
   assert.equal(alex(r).income, 12000000);
   assert.equal(alex(r).owed, 2400000);
-  assert.deepEqual(r.summary.missing.filter((m) => m.person === 'Alex'), []);
+  assert.deepEqual(r.summary.missing.filter((m) => m.person === 'p1'), []);
   assert.deepEqual(r.summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05', '2026-06']);
   assert.equal(r.summary.forecast.find((f) => f.month === '2026-07').amount, 600000);
   // Holiday pay in May overrides that month only
@@ -218,16 +222,36 @@ ok('rounding and formatting');
   // End the rule in April: May (explicit) stays, June disappears and becomes missing
   r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '2026-04', amount: 3000000 } });
   assert.equal(alex(r).income, 3000000 * 2 + 4500000);
-  assert.ok(r.summary.missing.some((m) => m.person === 'Alex' && m.month === '2026-06'));
+  assert.ok(r.summary.missing.some((m) => m.person === 'p1' && m.month === '2026-06'));
   assert.equal(r.summary.forecast.some((f) => f.month === '2026-07'), false);
   // The daily reminder leaves fixed months alone
   r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '', amount: 3000000 } });
-  assert.equal(r.summary.missing.filter((m) => m.person === 'Alex').length, 0);
+  assert.equal(r.summary.missing.filter((m) => m.person === 'p1').length, 0);
   assert.equal(c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-05', endMonth: '2026-04', amount: 1 } }).ok, false);
   // Older sheets get the new column header
   assert.equal(g.sheets['Poster'][0].at(-1), 'slutmånad');
   assert.equal(g.sheets['Poster'].find((row) => row[0] === String(ruleId))[17], '');
   ok('fixed monthly income: confirmed, overridable, can end, no reminders');
+}
+
+// Moving data from name keys to neutral keys
+{
+  const g = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), fetchStub: () => ({ status: 201, body: '' }) });
+  g.store.TOKENS = JSON.stringify({ ta: 'Alex', tb: 'Kim' });
+  g.store.SUBSCRIPTIONS = JSON.stringify({ e1: { user: 'Alex', subscription: { endpoint: 'https://push.example/a' } } });
+  const c = (t, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
+  c('ta', { action: 'setSetting', key: 'swish:Kim', value: '0701234567' });
+  c('ta', { action: 'save', entry: { type: 'swish', to: 'Kim', amount: 100 } });
+  assert.equal(c('tb', { action: 'renamePeople', map: { Alex: 'p1', Kim: 'p2' } }).ok, false);
+  const r = c('ta', { action: 'renamePeople', map: { Alex: 'p1', Kim: 'p2' } });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.me, 'p1');
+  assert.deepEqual(JSON.parse(g.store.TOKENS), { ta: 'p1', tb: 'p2' });
+  assert.equal(JSON.parse(g.store.SUBSCRIPTIONS).e1.user, 'p1');
+  assert.equal(r.people.find((p) => p.key === 'p2').swish, '0701234567');
+  const sw = r.entries.find((e) => e.type === 'swish');
+  assert.deepEqual([sw.from, sw.to, sw.createdBy], ['p1', 'p2', 'p1']);
+  ok('renamePeople moves tokens, subscriptions, settings and rows to new keys');
 }
 
 // Each push fetches its own message, oldest first

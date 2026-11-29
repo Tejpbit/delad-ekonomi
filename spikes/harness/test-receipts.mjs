@@ -8,7 +8,7 @@ import path from 'node:path';
 const root = path.join(import.meta.dirname, '..', '..');
 const api = fs.readFileSync(path.join(root, 'spikes/pwa/config.js'), 'utf8').match(/'(.*)'/)[1];
 const tokens = JSON.parse(fs.readFileSync(path.join(root, '.secrets/tokens.json'), 'utf8'));
-const token = Object.keys(tokens).find((k) => tokens[k] === 'Alex');
+const token = Object.keys(tokens).find((k) => tokens[k] === 'p1');
 
 const ctx = await import('../../app/receipt.js');
 
