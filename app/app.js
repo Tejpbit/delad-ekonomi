@@ -23,6 +23,8 @@ const IC = {
   chevron: svg('<path d="m9 6 6 6-6 6"/>', 18),
   check: svg('<path d="M20 6 9 17l-5-5"/>', 14, 2.6),
   camera: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 20),
+  pencil: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>', 18),
+  image: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>', 18),
 };
 const TYPE_ICON = { utlagg: 'receipt', inkomst: 'briefcase', aterkommande: 'repeat', swish: 'swish', procent: 'percent' };
 function iconFor(e) {
@@ -508,10 +510,16 @@ function openEntry(id) {
     <p class="muted small">#${e.id}${e.deleted ? ' · borttagen' : ''}</p>
     ${rows.map(([k, v]) => `<div class="row"><span class="label">${k}</span><span class="value">${esc(v)}</span></div>`).join('')}
     ${items}
+    ${!e.deleted && (e.receipt || (Array.isArray(e.items) && e.items.length)) ? `<div class="actions">
+      ${e.receipt ? `<button class="secondary" data-photo>${IC.image} Visa kvittot</button>` : ''}
+      ${Array.isArray(e.items) && e.items.length ? `<button class="secondary" data-items>${IC.pencil} Ändra varor</button>` : ''}
+    </div>` : ''}
     <div class="actions">
       ${e.deleted ? '' : '<button class="danger" data-del>Ta bort</button><button class="secondary" data-edit>Ändra</button>'}
       <button data-close>Stäng</button>
     </div>`, (d) => {
+    $('[data-photo]', d)?.addEventListener('click', () => showReceiptPhoto(e.receipt));
+    $('[data-items]', d)?.addEventListener('click', () => { d.close(); editItemsDialog(e); });
     $('[data-del]', d)?.addEventListener('click', async () => {
       d.close();
       if (await confirmDialog(`Ta bort #${e.id}? Posten finns kvar i historiken men räknas inte längre.`, 'Ta bort')) {
@@ -680,6 +688,121 @@ function fixedDialog(e) {
   });
 }
 
+// ---------- receipt items and photo ----------
+// One editor for receipt items, used right after scanning and when editing a saved
+// receipt: toggle shared/private, edit name and price, add or remove items.
+const itemsTotal = (items) => items.reduce((s, i) => s + i.price, 0);
+const itemsShared = (items) => items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
+
+function itemsEditorHTML(items) {
+  return `
+    <div class="items">${items.map((it, i) => `
+      <div class="item${it.shared ? '' : ' off'}">
+        <input type="checkbox" data-i="${i}" aria-label="Gemensamt: ${esc(it.name)}"${it.shared ? ' checked' : ''}>
+        <span class="name">${esc(it.name || 'Namnlös vara')}${!it.shared ? '<small style="color:var(--faint)">Privat</small>' : it.discount || it.pant || it.uncertain ? `<small${it.uncertain ? ' class="warn"' : ''}>${[it.discount ? `Rabatt −${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? 'Osäker, kontrollera beloppet' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
+        <span class="amount">${kr(it.price)}</span>
+        <button class="item-edit" data-edit="${i}" aria-label="Ändra ${esc(it.name)}">${IC.pencil}</button>
+      </div>`).join('')}
+    </div>
+    <button class="link add-item" data-add-item>${IC.plus} Lägg till vara</button>`;
+}
+
+function bindItemsEditor(root, items, rerender) {
+  $$('input[data-i]', root).forEach((c) => (c.onchange = () => { items[c.dataset.i].shared = c.checked; rerender(); }));
+  $$('[data-edit]', root).forEach((b) => (b.onclick = () => itemDialog(items, Number(b.dataset.edit), rerender)));
+  $('[data-add-item]', root).onclick = () => itemDialog(items, -1, rerender);
+}
+
+function itemDialog(items, index, rerender) {
+  const it = index >= 0 ? items[index] : { name: '', price: 0, shared: true };
+  dialog(`
+    <h2>${index >= 0 ? 'Ändra vara' : 'Lägg till vara'}</h2>
+    <form>
+      <label>Namn</label><input name="name" required value="${esc(it.name)}">
+      <label>Pris (kr)</label><input name="price" inputmode="decimal" required value="${krInput(it.price)}" placeholder="0">
+      <label style="display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px"><input type="checkbox" name="shared"${it.shared ? ' checked' : ''}> Gemensam vara</label>
+      <p class="small muted">Rabatter: skriv priset efter rabatt. En negativ rad (t.ex. en kupong) skrivs med minus.</p>
+      <div class="actions">
+        ${index >= 0 ? '<button type="button" class="danger" data-remove>Ta bort</button>' : ''}
+        <button type="button" class="secondary" data-close>Avbryt</button><button>Spara</button>
+      </div>
+    </form>`, (d) => {
+    $('form', d).onsubmit = (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const price = parseKr(f.price.value);
+      if (price === null || Number.isNaN(price)) return toast('Ange ett pris', true);
+      const next = { ...it, name: f.name.value.trim(), price, shared: f.shared.checked, uncertain: false };
+      if (index >= 0) items[index] = next;
+      else items.push(next);
+      d.close();
+      rerender();
+    };
+    $('[data-remove]', d)?.addEventListener('click', () => { items.splice(index, 1); d.close(); rerender(); });
+  });
+}
+
+function photoViewer(src) {
+  dialog(`
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <h2 style="margin:0">Kvittot</h2><button class="secondary" data-close>Stäng</button>
+    </div>
+    <p class="small muted" style="margin:0 0 10px">Tryck på bilden för att zooma.</p>
+    <div style="overflow:auto;max-height:70vh;border-radius:14px;background:var(--bg)">
+      <img src="${src}" alt="Kvittofoto" data-zoom style="display:block;width:100%;cursor:zoom-in">
+    </div>`, (d) => {
+    const img = $('[data-zoom]', d);
+    img.onclick = () => {
+      const zoomed = img.style.width === '220%';
+      img.style.width = zoomed ? '100%' : '220%';
+      img.style.cursor = zoomed ? 'zoom-in' : 'zoom-out';
+    };
+  });
+}
+
+const receiptPhotos = new Map();
+async function showReceiptPhoto(id) {
+  try {
+    if (!receiptPhotos.has(id)) {
+      toast('Hämtar kvittot…');
+      const r = await api('receiptImage', { id });
+      receiptPhotos.set(id, `data:${r.mime};base64,${r.data}`);
+    }
+    photoViewer(receiptPhotos.get(id));
+  } catch (err) {
+    toast('Kunde inte hämta kvittot: ' + err.message, true);
+  }
+}
+
+function editItemsDialog(e) {
+  const items = e.items.map((it) => ({ ...it }));
+  const d = dialog(`
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <h2 style="margin:0">Varor · ${esc(e.store || 'Kvitto')}</h2>
+      ${e.receipt ? `<button class="secondary" data-photo>${IC.image} Kvitto</button>` : ''}
+    </div>
+    <p class="small muted">Bocka i det som var gemensamt, och tryck på pennan för att rätta en vara.</p>
+    <div data-editor></div>
+    <div class="sum-line"><span>Gemensamt</span><strong data-shared></strong></div>
+    <div class="actions"><button type="button" class="secondary" data-close>Avbryt</button><button data-save>Spara</button></div>`, (dd) => {
+    $('[data-photo]', dd)?.addEventListener('click', () => showReceiptPhoto(e.receipt));
+  });
+  const draw = () => {
+    $('[data-editor]', d).innerHTML = itemsEditorHTML(items);
+    bindItemsEditor($('[data-editor]', d), items, draw);
+    $('[data-shared]', d).textContent = kr(itemsShared(items));
+  };
+  draw();
+  $('[data-save]', d).onclick = async () => {
+    const shared = itemsShared(items);
+    if (!shared) return toast('Minst en vara måste vara gemensam, annars kan du ta bort utlägget.', true);
+    const all = itemsTotal(items);
+    const entry = { ...e, items: items.map((i) => ({ name: i.name, price: i.price, shared: i.shared })), amount: shared,
+      note: items.some((i) => !i.shared) ? `Kvitto ${kr(all)}, varav gemensamt ${kr(shared)}` : '' };
+    if (await mutate('save', { entry }, `#${e.id} sparad`)) d.close();
+  };
+}
+
 // ---------- add expense ----------
 let addMode = 'scan';
 
@@ -697,7 +820,7 @@ function scanForm(root) {
     const sc = scanned;
     root.innerHTML = `
       <div class="card" style="display:flex;align-items:center;gap:14px;padding:14px">
-        <img src="${sc.thumb}" alt="" style="width:56px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--line);flex:none">
+        <button data-photo aria-label="Visa kvittot" style="padding:0;min-height:0;background:none;border:0;flex:none"><img src="${sc.thumb}" alt="" style="width:56px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--line);display:block"></button>
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
           <strong style="font-size:17px">${esc(sc.store || 'Kvitto')}</strong>
           <span class="small muted">${esc(dateLabel(sc.date))} · ${sc.items.length} varor · läst på ${sc.secs.replace('.', ',')} s</span>
@@ -711,6 +834,7 @@ function scanForm(root) {
       <div id="scanResult"></div>`;
     $('#cam').onchange = onReceipt;
     $('#pick').onchange = onReceipt;
+    $('[data-photo]', root).onclick = () => photoViewer(sc.image);
     renderScan();
     return;
   }
@@ -760,6 +884,8 @@ async function onReceipt(ev) {
     const r = await api('scanReceipt', { image: dataUrl.split(',')[1], mime: 'image/jpeg' }, 90000);
     const { items, total } = itemsFromLines(r.receipt.lines);
     scanned = {
+      image: dataUrl,
+      receipt: r.receiptFile || '',
       thumb: await downscale(file, 240),
       store: r.receipt.store || '',
       date: /^\d{4}-\d{2}-\d{2}$/.test(r.receipt.date || '') ? r.receipt.date : S.today,
@@ -787,13 +913,8 @@ function renderScan() {
   const shared = sc.items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
   const matches = sc.total !== null && all === sc.total;
   root.innerHTML = `
-    <div class="section-head"><h2>Vad var gemensamt?</h2><span class="small muted">Tryck för att växla</span></div>
-    <div class="card list">
-      <div class="items">${sc.items.map((it, i) => `
-        <label class="item${it.shared ? '' : ' off'}"><input type="checkbox" data-i="${i}"${it.shared ? ' checked' : ''}>
-          <span class="name">${esc(it.name)}${!it.shared ? '<small class="warn" style="color:var(--faint)">Privat</small>' : it.discount || it.pant || it.uncertain ? `<small${it.uncertain ? ' class="warn"' : ''}>${[it.discount ? `Rabatt −${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? 'Osäker, kontrollera beloppet' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
-          <span class="amount">${kr(it.price)}</span></label>`).join('')}</div>
-    </div>
+    <div class="section-head"><h2>Vad var gemensamt?</h2><button class="link" data-photo2>${IC.image} Jämför med kvittot</button></div>
+    <div class="card list" data-editor>${itemsEditorHTML(sc.items)}</div>
     <p class="check ${matches ? 'ok' : 'bad'}">${matches ? `${IC.check} Summerar till kvittots ${kr(sc.total)}` : `${IC.alert} Varorna blir ${kr(all)} men kvittots total är ${sc.total === null ? 'okänd' : kr(sc.total)}. Kontrollera beloppen.`}</p>
     <div class="actions"><button class="secondary" id="allOn">Alla gemensamma</button><button class="secondary" id="allOff">Inga</button></div>
     <div class="card">
@@ -806,14 +927,15 @@ function renderScan() {
     </div>
     <div class="scan-pad"></div>
     <div class="save-bar"><span class="sum"><span>Gemensamt</span><strong>${kr(shared)}</strong></span><button id="saveScan" ${shared ? '' : 'disabled'}>Spara köp</button></div>`;
-  $$('input[data-i]', root).forEach((c) => (c.onchange = () => { sc.items[c.dataset.i].shared = c.checked; renderScan(); }));
+  bindItemsEditor($('[data-editor]', root), sc.items, renderScan);
+  $('[data-photo2]', root).onclick = () => photoViewer(sc.image);
   $('#allOn').onclick = () => { sc.items.forEach((i) => (i.shared = true)); renderScan(); };
   $('#allOff').onclick = () => { sc.items.forEach((i) => (i.shared = false)); renderScan(); };
   $('#sStore').oninput = (e) => (sc.store = e.target.value);
   $('#sDate').oninput = (e) => (sc.date = e.target.value);
   $('#saveScan').onclick = async () => {
     const entry = {
-      type: 'utlagg', person: $('#sPayer').value, date: sc.date, store: sc.store, amount: shared,
+      type: 'utlagg', person: $('#sPayer').value, date: sc.date, store: sc.store, amount: shared, receipt: sc.receipt,
       items: sc.items.map((i) => ({ name: i.name, price: i.price, shared: i.shared })),
       note: sc.items.some((i) => !i.shared) ? `Kvitto ${kr(all)}, varav gemensamt ${kr(shared)}` : '',
     };

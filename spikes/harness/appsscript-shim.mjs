@@ -69,7 +69,12 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
     computeHmacSha256Signature: (value, key) => toBytes(crypto.createHmac('sha256', toBuf(key)).update(toBuf(value)).digest()),
     base64EncodeWebSafe: (data) => toBuf(data).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
     base64DecodeWebSafe: (s) => toBytes(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
-    newBlob: (s) => ({ getBytes: () => toBytes(Buffer.from(s, 'utf8')) }),
+    newBlob: (data, mime = 'text/plain', name = '') => {
+      const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : toBuf(data);
+      return { getBytes: () => toBytes(buf), getContentType: () => mime, getName: () => name, _buf: buf };
+    },
+    base64Decode: (s) => toBytes(Buffer.from(s, 'base64')),
+    base64Encode: (data) => toBuf(data).toString('base64'),
     getUuid: () => crypto.randomUUID(),
     sleep: () => {},
     formatDate: (d, tz, fmt) => {
@@ -104,6 +109,26 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
     deleteProperty: (k) => { delete store[k]; save(); },
   };
   const sheets = createSpreadsheet(sheetsFile);
+  const driveFiles = new Map();
+  const makeFolder = (id, name) => ({
+    getId: () => id,
+    getName: () => name,
+    createFile(blob) {
+      const fid = 'file' + crypto.randomBytes(12).toString('hex');
+      driveFiles.set(fid, { blob, folder: id });
+      return { getId: () => fid, getName: () => blob.getName() };
+    },
+  });
+  const folders = new Map();
+  const DriveApp = {
+    createFolder(name) { const id = 'folder' + crypto.randomBytes(8).toString('hex'); const f = makeFolder(id, name); folders.set(id, f); return f; },
+    getFolderById(id) { if (!folders.has(id)) throw new Error('No item with the given ID could be found'); return folders.get(id); },
+    getFileById(id) {
+      const f = driveFiles.get(id);
+      if (!f) throw new Error('No item with the given ID could be found');
+      return { getBlob: () => f.blob, getId: () => id };
+    },
+  };
   const triggers = [];
   const trigger = (fn) => ({ getHandlerFunction: () => fn });
   const builder = (fn) => {
@@ -121,6 +146,7 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
     },
     Logger: { log: (m) => logs.push(m) },
     SpreadsheetApp: sheets.SpreadsheetApp,
+    DriveApp,
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ScriptApp: {
       getProjectTriggers: () => triggers.slice(),
@@ -135,5 +161,5 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.gs')).sort().reverse()) {
     vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), context, { filename: f });
   }
-  return { ctx: context, store, logs, fetches, sheets: sheets.data, triggers };
+  return { ctx: context, store, logs, fetches, sheets: sheets.data, triggers, driveFiles };
 }

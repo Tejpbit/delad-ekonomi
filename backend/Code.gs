@@ -73,7 +73,15 @@ function doPost(e) {
   }
 
   if (req.action === 'scanReceipt') {
-    return json(scanReceipt(req.image, req.mime || 'image/jpeg'));
+    var scan = scanReceipt(req.image, req.mime || 'image/jpeg');
+    if (scan.ok) {
+      try {
+        scan.receiptFile = saveReceiptImage(req.image, req.mime || 'image/jpeg');
+      } catch (err) {
+        scan.receiptError = err.message;
+      }
+    }
+    return json(scan);
   }
 
   return json({ ok: false, error: 'unknown action' });
@@ -128,6 +136,7 @@ function authorize() {
   UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
   SpreadsheetApp.getActive().getName();
   ScriptApp.getProjectTriggers();
+  receiptFolder();
   Logger.log('ok');
 }
 

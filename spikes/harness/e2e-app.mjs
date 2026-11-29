@@ -108,7 +108,21 @@ const jpeg = await b.evaluate(() => {
 await b.setInputFiles('#pick', { name: 'kvitto.jpg', mimeType: 'image/jpeg', buffer: jpeg });
 await b.waitForSelector('#saveScan');
 assert.match(await text(b, '.check'), /Summerar till kvittots 1 148,90 kr/);
-await b.click('label.item:has-text("Doftljus") input');
+await b.click('[data-photo2]');
+await b.waitForSelector('dialog img[data-zoom]');
+await shot(b, 'jamfor-kvitto');
+await b.click('dialog [data-close]');
+// add and remove an item, the total stays the same
+await b.click('[data-add-item]');
+await b.fill('dialog input[name="name"]', 'Påse');
+await b.fill('dialog input[name="price"]', '3');
+await b.click('dialog button:not([type])');
+assert.match(await text(b, '[data-editor]'), /Påse/);
+assert.match(await text(b, '.check'), /Varorna blir 1 151,90 kr/);
+await b.click('.item:has-text("Påse") [data-edit]');
+await b.click('dialog [data-remove]');
+assert.doesNotMatch(await text(b, '[data-editor]'), /Påse/);
+await b.click('.item:has-text("Doftljus") input[type=checkbox]');
 assert.match(await text(b, '.save-bar'), /1 099 kr/);
 await shot(b, 'kvitto');
 await b.click('#saveScan');
@@ -182,6 +196,21 @@ assert.match(await text(a, 'dialog'), /Fast inkomst 30 000 kr gäller den här m
 await shot(a, 'fast-inkomst-dialog');
 await a.click('dialog [data-close]');
 await shot(a, 'fast-inkomst');
+
+// A saved receipt: show the photo, then the other person edits its items
+await a.click('a[data-tab="historik"]');
+await a.click('.entry:has-text("JYSK")');
+await a.click('dialog [data-photo]');
+await a.waitForSelector('dialog img[data-zoom]');
+await a.click('dialog:has(img[data-zoom]) [data-close]');
+await a.click('dialog [data-items]');
+await a.waitForSelector('dialog [data-editor] .item');
+await a.click('dialog .item:has-text("Doftljus") input[type=checkbox]');
+assert.match(await text(a, 'dialog [data-shared]'), /1 148,90 kr/);
+await shot(a, 'andra-varor');
+await a.click('dialog [data-save]');
+await toastSays(a, /sparad/);
+assert.match(await text(a, '.entry:has-text("JYSK")'), /1 148,90 kr/);
 
 // Notifications went to the other person for each change (recorded by the server)
 const pushes = await (await fetch(`${base}/_pushes`)).json();

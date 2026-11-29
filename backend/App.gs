@@ -52,6 +52,8 @@ function handleAppAction(user, req) {
       return withLock(function () { return deleteEntry(user, Number(req.id)); });
     case 'setSetting':
       return withLock(function () { return changeSetting(user, String(req.key || ''), req.value); });
+    case 'receiptImage':
+      return receiptImageFor(String(req.id || ''));
     case 'installReminders':
       return withLock(function () { installReminders(); return buildState(user); });
     case 'renamePeople':
@@ -120,7 +122,7 @@ function cleanEntry(input, existing, user) {
   var e = {
     type: type,
     person: '', date: '', month: '', amount: null, forecast: null,
-    store: '', note: String(input.note || '').slice(0, 500), items: null, from: '', to: '', endMonth: '',
+    store: '', note: String(input.note || '').slice(0, 500), items: null, from: '', to: '', endMonth: '', receipt: '',
   };
   if (type === 'inkomst') {
     e.person = String(input.person || user);
@@ -145,7 +147,8 @@ function cleanEntry(input, existing, user) {
     e.date = String(input.date || today());
     e.amount = money(input.amount);
     e.store = String(input.store || '').slice(0, 100);
-    e.items = Array.isArray(input.items) ? input.items.slice(0, 300) : null;
+    e.items = cleanItems(input.items);
+    e.receipt = /^[A-Za-z0-9_-]{10,200}$/.test(String(input.receipt || '')) ? String(input.receipt) : '';
     if (ps.indexOf(e.person) < 0) throw new Error('Okänd person');
     if (!isDate(e.date)) throw new Error('Ogiltigt datum');
     if (e.amount === null || e.amount === 0) throw new Error('Ange ett belopp');
@@ -300,4 +303,25 @@ function renamePeople(map) {
     if (changed) Store.writeEntry(e);
   });
   Store.log(rename(Object.keys(map)[0]), 'personnycklar', null, null, { map: map });
+}
+
+// Receipt items as edited in the app: name, price in öre, and whether it was shared.
+function cleanItems(items) {
+  if (!Array.isArray(items)) return null;
+  return items.slice(0, 300).map(function (it) {
+    var price = Math.round(Number(it && it.price));
+    return {
+      name: String((it && it.name) || '').slice(0, 200),
+      price: isFinite(price) ? price : 0,
+      shared: !(it && it.shared === false),
+    };
+  });
+}
+
+// Only photos that belong to an entry can be fetched.
+function receiptImageFor(id) {
+  var known = Store.entries().some(function (e) { return e.receipt === id; });
+  if (!known) return { ok: false, error: 'Kvittobilden finns inte' };
+  var img = getReceiptImage(id);
+  return { ok: true, mime: img.mime, data: img.data };
 }

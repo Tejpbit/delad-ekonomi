@@ -239,3 +239,9 @@ dialog h2 { margin-bottom: 4px; }
 .steps { margin: 8px 0 0; padding-left: 22px; }
 .steps li { margin: 6px 0; }
 .kbd { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; font-size: 14px; }
+
+.item-edit { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 12px; background: transparent; color: var(--muted); border: 0; flex: none; }
+.add-item { margin: 4px 0 10px; }
+.sum-line { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 2px 0; font-weight: 700; }
+.sum-line strong { font-size: 20px; font-weight: 800; }
+.section-head .link { font-size: 13px; }

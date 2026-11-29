@@ -26,6 +26,7 @@ var Store = (function () {
     ['changedBy', 'ändrad av', 'text'],
     ['deleted', 'borttagen', 'text'],
     ['endMonth', 'slutmånad', 'text'],
+    ['receipt', 'kvittobild', 'text'],
   ];
   var LOG_COLUMNS = ['tid', 'person', 'handling', 'id', 'före', 'efter'];
 

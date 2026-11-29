@@ -229,8 +229,9 @@ ok('rounding and formatting');
   assert.equal(r.summary.missing.filter((m) => m.person === 'p1').length, 0);
   assert.equal(c('ta', { action: 'save', entry: { type: 'aterkommande', month: '2026-05', endMonth: '2026-04', amount: 1 } }).ok, false);
   // Older sheets get the new column header
-  assert.equal(g.sheets['Poster'][0].at(-1), 'slutmånad');
-  assert.equal(g.sheets['Poster'].find((row) => row[0] === String(ruleId))[17], '');
+  const hdr = g.sheets['Poster'][0];
+  assert.ok(hdr.includes('slutmånad') && hdr.includes('kvittobild'));
+  assert.equal(g.sheets['Poster'].find((row) => row[0] === String(ruleId))[hdr.indexOf('slutmånad')], '');
   ok('fixed monthly income: confirmed, overridable, can end, no reminders');
 }
 
@@ -252,6 +253,45 @@ ok('rounding and formatting');
   const sw = r.entries.find((e) => e.type === 'swish');
   assert.deepEqual([sw.from, sw.to, sw.createdBy], ['p1', 'p2', 'p1']);
   ok('renamePeople moves tokens, subscriptions, settings and rows to new keys');
+}
+
+// Receipt photos go to Drive; items can be edited after saving
+{
+  const lines = [{ text: 'Mjölk', amount: 18.95, type: 'vara' }, { text: 'TOTAL 18,95', amount: 18.95, type: 'total' }];
+  const g = createAppsScript({
+    dir: path.join(import.meta.dirname, '..', '..', 'backend'),
+    fetchStub: (url) => url.includes('generativelanguage')
+      ? { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ store: 'ICA', lines }) }] } }] }) }
+      : { status: 201, body: '' },
+  });
+  g.store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
+  g.store.GEMINI_KEY = 'x';
+  const c = (t, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
+  const jpeg = Buffer.from('fake jpeg bytes').toString('base64');
+  const scan = c('ta', { action: 'scanReceipt', image: jpeg, mime: 'image/jpeg' });
+  assert.equal(scan.ok, true, scan.error);
+  assert.match(scan.receiptFile, /^file[0-9a-f]+$/);
+  assert.equal(scan.receipt.store, 'ICA');
+  assert.equal(g.driveFiles.size, 1);
+  // A photo is only served once an entry refers to it
+  assert.equal(c('tb', { action: 'receiptImage', id: scan.receiptFile }).ok, false);
+  let r = c('ta', { action: 'save', entry: { type: 'utlagg', date: '2026-04-01', store: 'ICA', amount: 1895, receipt: scan.receiptFile, items: [{ name: 'Mjölk', price: 1895, shared: true }] } });
+  assert.equal(r.ok, true, r.error);
+  const id = r.saved;
+  const img = c('tb', { action: 'receiptImage', id: scan.receiptFile });
+  assert.equal(img.ok, true, img.error);
+  assert.equal(Buffer.from(img.data, 'base64').toString(), 'fake jpeg bytes');
+  assert.equal(img.mime, 'image/jpeg');
+  // The other person edits the items: renames, adds one, marks it private
+  const e = r.entries.find((x) => x.id === id);
+  r = c('tb', { action: 'save', entry: { ...e, amount: 1895, items: [{ name: 'Mjölk 3%', price: 1895, shared: true }, { name: 'Godis', price: 2500, shared: false, evil: '<x>' }] } });
+  assert.equal(r.ok, true, r.error);
+  const edited = r.entries.find((x) => x.id === id);
+  assert.deepEqual(edited.items, [{ name: 'Mjölk 3%', price: 1895, shared: true }, { name: 'Godis', price: 2500, shared: false }]);
+  assert.equal(edited.receipt, scan.receiptFile);
+  assert.equal(edited.changedBy, 'p2');
+  assert.equal(c('ta', { action: 'receiptImage', id: 'nope-nope-nope' }).ok, false);
+  ok('receipt photo stored in Drive, served for its entry; items editable after saving');
 }
 
 // Each push fetches its own message, oldest first
