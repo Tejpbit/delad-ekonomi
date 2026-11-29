@@ -78,7 +78,9 @@ function doPost(e) {
   return json({ ok: false, error: 'unknown action' });
 }
 
-var RECEIPT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+// Flash-Lite first: Flash's free tier is small and when overloaded it can hang instead of
+// answering 503, and UrlFetchApp has no timeout.
+var RECEIPT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
 // Gemini only transcribes and classifies lines; all arithmetic happens in the app.
 var RECEIPT_PROMPT = [
@@ -129,7 +131,6 @@ function geminiModels() {
     .filter(function (n) { return /flash/.test(n); });
 }
 
-// Tries the better model first and falls back when its small free quota is used up or it is overloaded.
 function scanReceipt(imageBase64, mime) {
   var key = props().getProperty('GEMINI_KEY');
   if (!key) return { ok: false, error: 'Ingen Gemini-nyckel är inlagd' };

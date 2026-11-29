@@ -23,9 +23,18 @@ async function saveConfig() {
   await cache.put('/config', new Response(JSON.stringify({ api: $('api').value.trim(), token: $('token').value.trim() })));
 }
 
-async function api(body) {
-  const res = await fetch($('api').value.trim(), { method: 'POST', body: JSON.stringify({ ...body, token: $('token').value.trim() }) });
-  return res.json();
+async function api(body, timeoutMs = 90000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch($('api').value.trim(), { method: 'POST', body: JSON.stringify({ ...body, token: $('token').value.trim() }), signal: ctrl.signal });
+    return await res.json();
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error(`inget svar på ${timeoutMs / 1000} s`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function line(el, text, cls) {
