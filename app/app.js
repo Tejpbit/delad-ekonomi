@@ -217,7 +217,8 @@ function renderProfile() {
 function render() {
   if (!S) return;
   renderProfile();
-  if (!S.people.find((p) => p.key === S.me)?.named) return renderWelcome();
+  const meP = S.people.find((p) => p.key === S.me);
+  if (!meP?.named || !meP?.swish) return renderWelcome();
   const r = route();
   const d = new Date(S.today + 'T12:00:00');
   setHeader(TITLES[r] ?? 'Översikt', r === '' ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}` : r === 'inkomster' && S.summary.percent !== null ? `${S.summary.percent} % går till potten` : '');
@@ -253,25 +254,54 @@ function renderLogin(error) {
 }
 
 // ---------- first login ----------
+// Name and Swish number are asked for before anything else; both go to the sheet's
+// Inställningar tab so the other person's Swish link works straight away.
+function normalizeSwish(v) {
+  const d = String(v || '').replace(/[^\d+]/g, '');
+  if (/^07\d{8}$/.test(d)) return d;
+  if (/^(\+46|0046|46)7\d{8}$/.test(d)) return '0' + d.slice(d.length - 9);
+  return null;
+}
+
 function renderWelcome() {
   $('#tabs').hidden = true;
+  $('#profile').hidden = true;
   setHeader('Delad ekonomi');
+  const me = S.people.find((p) => p.key === S.me);
+  const needName = !me.named;
   view.innerHTML = `
     <div class="card">
-      <h2>Välkommen!</h2>
-      <p>Vad heter du? Namnet visas för er båda och sparas i ert gemensamma Google-ark.</p>
-      <form>
-        <label for="myName">Ditt namn</label>
-        <input id="myName" name="name" autocomplete="given-name" required maxlength="40">
+      <h2>${needName ? 'Välkommen!' : 'En sak till'}</h2>
+      <p>${needName ? 'Vad heter du, och vilket nummer har du Swish på?' : 'Vilket nummer har du Swish på?'} Det visas för er båda och sparas i ert gemensamma Google-ark, så att den andra kan swisha dig direkt från appen.</p>
+      <form novalidate>
+        ${needName ? `<label for="myName">Ditt namn</label>
+        <input id="myName" name="name" autocomplete="given-name" required maxlength="40">` : ''}
+        <label for="mySwish">Ditt Swish-nummer</label>
+        <input id="mySwish" name="swish" type="tel" inputmode="tel" autocomplete="tel" required placeholder="070 123 45 67" value="${esc(me.swish)}">
+        <p class="small neg" id="welcomeError" hidden></p>
         <div class="actions"><button>Fortsätt</button></div>
       </form>
     </div>`;
-  $('#myName').focus();
+  (needName ? $('#myName') : $('#mySwish')).focus();
   $('form', view).onsubmit = async (ev) => {
     ev.preventDefault();
-    const name = $('#myName').value.trim();
-    if (!name) return;
-    await mutate('setSetting', { key: 'namn:' + S.me, value: name }, `Hej ${name}!`);
+    const err = $('#welcomeError');
+    const name = needName ? $('#myName').value.trim() : me.name;
+    const swish = normalizeSwish($('#mySwish').value);
+    err.hidden = true;
+    if (!name) { err.textContent = 'Skriv ditt namn.'; err.hidden = false; return; }
+    if (!swish) { err.textContent = 'Skriv ett svenskt mobilnummer, till exempel 070 123 45 67.'; err.hidden = false; return; }
+    const btn = $('form button', view);
+    btn.disabled = true;
+    try {
+      if (needName) S = await api('setSetting', { key: 'namn:' + S.me, value: name });
+      S = await api('setSetting', { key: 'swish:' + S.me, value: swish });
+      render();
+      toast(needName ? `Hej ${name}!` : 'Sparat');
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message, true);
+    }
   };
 }
 
@@ -1067,7 +1097,8 @@ function settings() {
 
   $$('[data-set]').forEach((inp) => (inp.onchange = () => {
     const key = inp.dataset.set;
-    const value = key === 'tröskel' ? String((parseKr(inp.value) ?? 0) / 100) : inp.value;
+    if (key.startsWith('swish:') && inp.value.trim() && !normalizeSwish(inp.value)) return toast('Skriv ett svenskt mobilnummer, till exempel 070 123 45 67.', true);
+    const value = key === 'tröskel' ? String((parseKr(inp.value) ?? 0) / 100) : key.startsWith('swish:') ? normalizeSwish(inp.value) || '' : inp.value;
     mutate('setSetting', { key, value }, 'Sparat');
   }));
   bindInstallGuide();

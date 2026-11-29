@@ -27,6 +27,10 @@ async function person(token, name) {
   await page.waitForSelector('#myName');
   await shot(page, 'valkommen-' + name);
   await page.fill('#myName', name);
+  await page.fill('#mySwish', '12345');
+  await page.click('form button');
+  assert.match(await page.textContent('#welcomeError'), /svenskt mobilnummer/);
+  await page.fill('#mySwish', name === 'Alex' ? '+46 70-111 22 33' : '070 444 55 66');
   await page.click('form button');
   await page.waitForSelector('#tabs:not([hidden])');
   return page;
@@ -51,6 +55,7 @@ await a.fill('dialog input[name="pct"]', '30');
 await a.fill('dialog input[name="month"]', prev2);
 await a.click('dialog button:not([type])');
 await toastSays(a, /Procentsats sparad/);
+assert.equal(await a.inputValue('input[data-set="swish:p1"]'), '0701112233');
 await a.fill('input[data-set="swish:p1"]', '0701112233');
 await a.dispatchEvent('input[data-set="swish:p1"]', 'change');
 await toastSays(a, /Sparat/);
@@ -76,6 +81,8 @@ await income(a, 'p1', next, { forecast: '35000' });
 
 // Kim
 const b = await person('test-token-b', 'Kim');
+await b.click('a[data-tab="installningar"]');
+assert.equal(await b.inputValue('input[data-set="swish:p2"]'), '0704445566');
 await income(b, 'p2', prev2, { amount: '0' });
 await income(b, 'p2', prev, { amount: '25000' });
 await b.click('a[data-tab="inkomster"]');
