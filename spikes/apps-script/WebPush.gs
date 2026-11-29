@@ -4,9 +4,12 @@
 // Pushes are sent without payload, so no RFC 8291 encryption is needed:
 // the service worker fetches the content itself.
 
+// The Apps Script parser rejects BigInt literals (3n), so constants are built with BigInt().
+var ZERO = BigInt(0), ONE = BigInt(1), TWO = BigInt(2), THREE = BigInt(3);
+
 var P256 = (function () {
   var p = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
-  var a = p - 3n;
+  var a = p - THREE;
   var n = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
   var G = {
     x: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
@@ -15,12 +18,12 @@ var P256 = (function () {
 
   function mod(v, m) {
     var r = v % m;
-    return r < 0n ? r + m : r;
+    return r < ZERO ? r + m : r;
   }
 
   function inv(v, m) {
-    var lo = 1n, hi = 0n, low = mod(v, m), high = m;
-    while (low > 1n) {
+    var lo = ONE, hi = ZERO, low = mod(v, m), high = m;
+    while (low > ONE) {
       var q = high / low;
       var nm = hi - lo * q, nw = high - low * q;
       hi = lo; high = low; lo = nm; low = nw;
@@ -33,8 +36,8 @@ var P256 = (function () {
     if (Q === null) return P;
     var l;
     if (P.x === Q.x) {
-      if (mod(P.y + Q.y, p) === 0n) return null;
-      l = mod((3n * P.x * P.x + a) * inv(2n * P.y, p), p);
+      if (mod(P.y + Q.y, p) === ZERO) return null;
+      l = mod((THREE * P.x * P.x + a) * inv(TWO * P.y, p), p);
     } else {
       l = mod((Q.y - P.y) * inv(Q.x - P.x, p), p);
     }
@@ -44,10 +47,10 @@ var P256 = (function () {
 
   function mul(k, P) {
     var R = null, Q = P;
-    while (k > 0n) {
-      if (k & 1n) R = add(R, Q);
+    while (k > ZERO) {
+      if ((k & ONE) === ONE) R = add(R, Q);
       Q = add(Q, Q);
-      k >>= 1n;
+      k = k >> ONE;
     }
     return R;
   }
@@ -118,11 +121,11 @@ var WebPush = (function () {
     for (;;) {
       V = hmac(K, V);
       var k = toInt(V);
-      if (k >= 1n && k < n) {
+      if (k >= ONE && k < n) {
         var r = P256.mod(P256.mul(k, P256.G).x, n);
-        if (r !== 0n) {
+        if (r !== ZERO) {
           var s = P256.mod(P256.inv(k, n) * (z + r * d), n);
-          if (s !== 0n) return toBytes(r, 32).concat(toBytes(s, 32));
+          if (s !== ZERO) return toBytes(r, 32).concat(toBytes(s, 32));
         }
       }
       K = hmac(K, V.concat([0]));
@@ -133,7 +136,7 @@ var WebPush = (function () {
   function generateKeys() {
     var seed = '';
     for (var i = 0; i < 8; i++) seed += Utilities.getUuid();
-    var d = P256.mod(toInt(sha256(utf8(seed))), P256.n - 1n) + 1n;
+    var d = P256.mod(toInt(sha256(utf8(seed))), P256.n - ONE) + ONE;
     return { privateKey: b64url(toBytes(d, 32)), publicKey: b64url(publicKeyBytes(d)) };
   }
 

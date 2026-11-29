@@ -33,6 +33,13 @@ function doGet() {
 
 function doPost(e) {
   var req = JSON.parse(e.postData.contents);
+  // Tokens can't live in the (public) repo, so the first call after deploy sets them once.
+  if (req.action === 'init') {
+    if (props().getProperty('TOKENS')) return json({ ok: false, error: 'already initialised' });
+    props().setProperty('TOKENS', JSON.stringify(req.tokens));
+    props().setProperty('VAPID_SUBJECT', req.subject);
+    return json({ ok: true, vapidPublicKey: vapidKeys().publicKey });
+  }
   var user = userFor(req.token);
   if (!user) return json({ ok: false, error: 'bad token' });
 
@@ -77,6 +84,12 @@ function pushTo(user, message) {
   });
   props().setProperty('SUBSCRIPTIONS', JSON.stringify(subs));
   return results;
+}
+
+// Run once from the editor so the owner grants the UrlFetchApp scope the web app needs.
+function authorize() {
+  UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
+  Logger.log('ok');
 }
 
 // Run from the editor, or install as a time trigger, to test pushes with the app closed.
