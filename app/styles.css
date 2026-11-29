@@ -37,6 +37,8 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 .num, .amount { font-variant-numeric: tabular-nums; }
+a { color: var(--accent); }
+.card.warn a { color: var(--warn); font-weight: 600; }
 
 .top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 4px; max-width: 640px; margin: 0 auto; }
 .top h1 { font-size: 21px; margin: 0; letter-spacing: -0.01em; }
