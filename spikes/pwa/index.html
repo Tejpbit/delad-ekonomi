@@ -70,15 +70,15 @@
 
 <section>
   <h2>3. Kvitto</h2>
+  <p class="sub">Bilden skickas till Googles AI-tjänst Gemini, som läser av varor och priser. På gratisnivån får Google använda innehållet för att förbättra sina tjänster, så fota bara kvittot.</p>
   <input type="file" id="receipt" accept="image/*">
   <div class="status" id="ocrStatus"></div>
   <img class="preview" id="preview" hidden alt="">
   <div id="items"></div>
   <div class="total" id="total"></div>
-  <details><summary>Råtext</summary><pre id="raw"></pre></details>
+  <details><summary>Svar från Gemini</summary><pre id="raw"></pre></details>
 </section>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

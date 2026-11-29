@@ -65,7 +65,98 @@ function doPost(e) {
     return json({ ok: true, results: pushTo(user, { title: 'Bakgrundstest', body: 'Skickad ' + new Date().toLocaleTimeString('sv-SE') + ', efter att appen stängts' }) });
   }
 
+  if (req.action === 'setGeminiKey') {
+    if (user !== (props().getProperty('ADMIN') || 'Alex')) return json({ ok: false, error: 'only admin' });
+    props().setProperty('GEMINI_KEY', req.key);
+    return json({ ok: true, models: geminiModels() });
+  }
+
+  if (req.action === 'scanReceipt') {
+    return json(scanReceipt(req.image, req.mime || 'image/jpeg'));
+  }
+
   return json({ ok: false, error: 'unknown action' });
+}
+
+var RECEIPT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+
+var RECEIPT_PROMPT = [
+  'Du läser ett svenskt kassakvitto. Returnera varje köpt rad som ett item.',
+  '- price: radens slutliga belopp i kronor efter rabatter, som tal (punkt som decimaltecken).',
+  '- Mellanslag eller punkt kan vara tusentalsavgränsare: "1 249,00" är 1249.00.',
+  '- Rabattrader (rabatt, erbjudande, -5,00, "2 för 30" osv.) blir inte egna items: dra av dem från varan de gäller och lägg rabattens belopp som positivt tal i discount.',
+  '- Pant är ett eget item med kind "pant". Vanliga varor har kind "vara".',
+  '- quantity: antal eller vikt om det står (t.ex. 2 eller 0.512), annars 1.',
+  '- name: varans namn som på kvittot, utan pris och antal.',
+  '- total: beloppet att betala enligt kvittot.',
+  '- Hoppa över moms, betalsätt, växel, kortnummer och bonusinformation.',
+  '- Om något är oläsligt, gissa inte: sätt uncertain till true på den raden.',
+].join('\n');
+
+var RECEIPT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    store: { type: 'STRING' },
+    date: { type: 'STRING' },
+    total: { type: 'NUMBER' },
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          name: { type: 'STRING' },
+          kind: { type: 'STRING', enum: ['vara', 'pant'] },
+          quantity: { type: 'NUMBER' },
+          price: { type: 'NUMBER' },
+          discount: { type: 'NUMBER' },
+          uncertain: { type: 'BOOLEAN' },
+        },
+        required: ['name', 'kind', 'price'],
+      },
+    },
+  },
+  required: ['items', 'total'],
+};
+
+function geminiModels() {
+  var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+    headers: { 'x-goog-api-key': props().getProperty('GEMINI_KEY') },
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() !== 200) return { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) };
+  return JSON.parse(res.getContentText()).models
+    .map(function (m) { return m.name.replace('models/', ''); })
+    .filter(function (n) { return /flash/.test(n); });
+}
+
+// Tries the better model first and falls back when its (small) free daily quota is used up.
+function scanReceipt(imageBase64, mime) {
+  var key = props().getProperty('GEMINI_KEY');
+  if (!key) return { ok: false, error: 'Ingen Gemini-nyckel är inlagd' };
+  var errors = [];
+  for (var i = 0; i < RECEIPT_MODELS.length; i++) {
+    var model = RECEIPT_MODELS[i];
+    var t0 = Date.now();
+    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': key },
+      payload: JSON.stringify({
+        contents: [{ parts: [{ inline_data: { mime_type: mime, data: imageBase64 } }, { text: RECEIPT_PROMPT }] }],
+        generationConfig: { responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA, temperature: 0 },
+      }),
+      muteHttpExceptions: true,
+    });
+    var code = res.getResponseCode();
+    if (code === 200) {
+      var body = JSON.parse(res.getContentText());
+      var text = body.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
+      return { ok: true, model: model, ms: Date.now() - t0, receipt: JSON.parse(text) };
+    }
+    errors.push(model + ': ' + code + ' ' + res.getContentText().slice(0, 200));
+    if (code !== 429 && code !== 404) break;
+  }
+  return { ok: false, error: errors.join(' | ') };
 }
 
 function pushTo(user, message) {

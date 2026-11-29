@@ -120,51 +120,32 @@ function swishLinks() {
 ['swNum', 'swAmt', 'swMsg'].forEach((id) => $(id).addEventListener('input', swishLinks));
 swishLinks();
 
-// ---------- 3. Receipt OCR ----------
-const SKIP = /(totalt|att betala|summa|moms|netto|brutto|kort|kontant|växel|betalat|bankkort|debit|kvitto|org\.?nr|tel|datum|kassa|ref|köp|erhållen|avrund)/i;
-const TOTAL = /(totalt|att betala|summa\b)/i;
-const PRICE = /(-?\s?\d{1,5}\s?[.,]\s?\d{2})\s*[A-Z*]?\s*$/;
+// ---------- 3. Receipt (Gemini via Apps Script) ----------
+const kr = (v) => v.toFixed(2).replace('.', ',');
 
-function parseReceipt(text) {
-  const items = [];
-  let total = null;
-  for (const raw of text.split('\n')) {
-    const l = raw.trim();
-    const m = l.match(PRICE);
-    if (!m) continue;
-    const price = Number(m[1].replace(/\s/g, '').replace(',', '.'));
-    if (TOTAL.test(l)) { total ??= price; continue; }
-    if (total !== null) continue;
-    if (SKIP.test(l)) continue;
-    const name = l.slice(0, m.index).replace(/\s+\d+\s*(st|x|\*)\s*\*?\s*\d+[.,]\d{2}\s*$/i, '').trim();
-    if (price < 0 && items.length && /rabatt|avdrag|pris|-/i.test(name || '-')) {
-      items[items.length - 1].price += price;
-      items[items.length - 1].name += ' (rabatt)';
-      continue;
-    }
-    if (!name) continue;
-    items.push({ name, price, shared: true });
-  }
-  return { items, total };
-}
-
-function renderItems(parsed) {
+function renderItems(receipt) {
+  const items = receipt.items.map((it) => ({ ...it, shared: true }));
   const box = $('items');
   box.innerHTML = '';
-  parsed.items.forEach((it) => {
+  items.forEach((it) => {
     const row = document.createElement('label');
     row.className = 'item';
     row.innerHTML = '<input type="checkbox" checked><span class="name"></span><span class="price"></span>';
-    row.querySelector('.name').textContent = it.name;
-    row.querySelector('.price').textContent = it.price.toFixed(2).replace('.', ',');
+    const extra = [];
+    if (it.quantity && it.quantity !== 1) extra.push(`${it.quantity} st/kg`);
+    if (it.discount) extra.push(`rabatt ${kr(it.discount)}`);
+    if (it.kind === 'pant') extra.push('pant');
+    if (it.uncertain) extra.push('⚠ osäker');
+    row.querySelector('.name').textContent = it.name + (extra.length ? ` (${extra.join(', ')})` : '');
+    row.querySelector('.price').textContent = kr(it.price);
     row.querySelector('input').onchange = (e) => { it.shared = e.target.checked; sum(); };
     box.append(row);
   });
   function sum() {
-    const shared = parsed.items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
-    const all = parsed.items.reduce((s, i) => s + i.price, 0);
-    const mismatch = parsed.total !== null && Math.abs(all - parsed.total) > 0.005;
-    $('total').textContent = `Gemensamt: ${shared.toFixed(2)} kr · Varor totalt: ${all.toFixed(2)} kr · Kvittots total: ${parsed.total ?? '?'} kr` + (mismatch ? ' ⚠ stämmer inte' : ' ✓');
+    const shared = items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
+    const all = items.reduce((s, i) => s + i.price, 0);
+    const ok = Math.abs(all - receipt.total) < 0.005;
+    $('total').textContent = `Gemensamt: ${kr(shared)} kr · Varor totalt: ${kr(all)} kr · Kvittots total: ${kr(receipt.total)} kr ` + (ok ? '✓' : '⚠ stämmer inte');
   }
   sum();
 }
@@ -183,25 +164,19 @@ $('receipt').onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   const st = $('ocrStatus');
-  st.textContent = 'Läser kvittot…';
+  st.textContent = 'Skickar till Gemini…';
+  $('items').innerHTML = '';
+  $('total').textContent = '';
   const t0 = performance.now();
   try {
-    const canvas = await downscale(file, 2000);
-    $('preview').src = canvas.toDataURL('image/jpeg', 0.6);
+    const dataUrl = (await downscale(file, 1600)).toDataURL('image/jpeg', 0.85);
+    $('preview').src = dataUrl;
     $('preview').hidden = false;
-    const worker = await Tesseract.createWorker('swe', 1, {
-      logger: (m) => { if (m.status) st.textContent = `${m.status} ${Math.round((m.progress || 0) * 100)} %`; },
-    });
-    const { data } = await worker.recognize(canvas);
-    await worker.terminate();
-    const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    st.textContent = `Klart på ${secs} s (säkerhet ${Math.round(data.confidence)} %)`;
-    $('raw').textContent = data.text;
-    const parsed = parseReceipt(data.text);
-    renderItems(parsed);
-    if (isHarness()) {
-      fetch(location.origin + '/sample', { method: 'POST', body: JSON.stringify({ text: data.text, confidence: data.confidence, secs, parsed, image: (await downscale(file, 1600)).toDataURL('image/jpeg', 0.8) }) });
-    }
+    const r = await api({ action: 'scanReceipt', image: dataUrl.split(',')[1], mime: 'image/jpeg' });
+    if (!r.ok) throw new Error(r.error);
+    st.textContent = `Klart på ${((performance.now() - t0) / 1000).toFixed(1)} s med ${r.model}` + (r.receipt.store ? ` · ${r.receipt.store}` : '') + (r.receipt.date ? ` ${r.receipt.date}` : '');
+    $('raw').textContent = JSON.stringify(r.receipt, null, 2);
+    renderItems(r.receipt);
   } catch (err) {
     st.textContent = 'Fel: ' + err.message;
   }
