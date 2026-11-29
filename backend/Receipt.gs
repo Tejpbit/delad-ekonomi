@@ -83,25 +83,52 @@ function scanReceipt(imageBase64, mime) {
   return { ok: false, error: errors.join(' | ') };
 }
 
-// Receipt photos are kept in one Drive folder the script creates (drive.file scope:
-// the script only sees files it made itself).
-function receiptFolder() {
+// Receipt photos are kept in one Drive folder the script creates. DriveApp needs the
+// full drive scope even to create a folder, so this talks to the Drive REST API with
+// the script's own token, which only carries drive.file (files the app made itself).
+var DRIVE = 'https://www.googleapis.com/drive/v3/files';
+var DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+
+function driveFetch(url, opts) {
+  opts = opts || {};
+  opts.headers = opts.headers || {};
+  opts.headers.Authorization = 'Bearer ' + ScriptApp.getOAuthToken();
+  opts.muteHttpExceptions = true;
+  var res = UrlFetchApp.fetch(url, opts);
+  var code = res.getResponseCode();
+  if (code < 200 || code >= 300) throw new Error('Drive ' + code + ': ' + res.getContentText().slice(0, 200));
+  return res;
+}
+
+function receiptFolderId() {
   var id = props().getProperty('RECEIPT_FOLDER');
-  if (id) {
-    try { return DriveApp.getFolderById(id); } catch (err) {}
-  }
-  var folder = DriveApp.createFolder('Delad ekonomi – kvitton');
-  props().setProperty('RECEIPT_FOLDER', folder.getId());
-  return folder;
+  if (id) return id;
+  var res = driveFetch(DRIVE + '?fields=id', {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ name: 'Delad ekonomi – kvitton', mimeType: 'application/vnd.google-apps.folder' }),
+  });
+  id = JSON.parse(res.getContentText()).id;
+  props().setProperty('RECEIPT_FOLDER', id);
+  return id;
 }
 
 function saveReceiptImage(imageBase64, mime) {
   var name = 'kvitto-' + Utilities.formatDate(new Date(), 'Europe/Stockholm', 'yyyy-MM-dd') + '-' + Utilities.getUuid().slice(0, 8) + '.jpg';
-  var blob = Utilities.newBlob(Utilities.base64Decode(imageBase64), mime, name);
-  return receiptFolder().createFile(blob).getId();
+  var boundary = 'kvitto' + Utilities.getUuid().replace(/-/g, '');
+  var head = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify({ name: name, parents: [receiptFolderId()], mimeType: mime }) +
+    '\r\n--' + boundary + '\r\nContent-Type: ' + mime + '\r\n\r\n';
+  var tail = '\r\n--' + boundary + '--';
+  var body = Utilities.newBlob(head).getBytes()
+    .concat(Utilities.base64Decode(imageBase64))
+    .concat(Utilities.newBlob(tail).getBytes());
+  var res = driveFetch(DRIVE_UPLOAD, { method: 'post', contentType: 'multipart/related; boundary=' + boundary, payload: body });
+  return JSON.parse(res.getContentText()).id;
 }
 
 function getReceiptImage(id) {
-  var blob = DriveApp.getFileById(id).getBlob();
-  return { mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+  var res = driveFetch(DRIVE + '/' + encodeURIComponent(id) + '?alt=media');
+  var blob = res.getBlob();
+  return { mime: blob.getContentType() || 'image/jpeg', data: Utilities.base64Encode(blob.getBytes()) };
 }

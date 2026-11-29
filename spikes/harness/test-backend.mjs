@@ -2,7 +2,7 @@
 // push service, and checks the ledger math, the API, logging and notifications.
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { createAppsScript } from './appsscript-shim.mjs';
+import { createAppsScript, createFakeDrive } from './appsscript-shim.mjs';
 
 let clock = new Date('2026-03-10T08:00:00Z');
 const pushes = [];
@@ -258,11 +258,12 @@ ok('rounding and formatting');
 // Receipt photos go to Drive; items can be edited after saving
 {
   const lines = [{ text: 'Mjölk', amount: 18.95, type: 'vara' }, { text: 'TOTAL 18,95', amount: 18.95, type: 'total' }];
+  const drive = createFakeDrive();
   const g = createAppsScript({
     dir: path.join(import.meta.dirname, '..', '..', 'backend'),
-    fetchStub: (url) => url.includes('generativelanguage')
+    fetchStub: (url, opts) => url.includes('generativelanguage')
       ? { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ store: 'ICA', lines }) }] } }] }) }
-      : { status: 201, body: '' },
+      : drive.handle(url, opts) || { status: 201, body: '' },
   });
   g.store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
   g.store.GEMINI_KEY = 'x';
@@ -272,7 +273,8 @@ ok('rounding and formatting');
   assert.equal(scan.ok, true, scan.error);
   assert.match(scan.receiptFile, /^file[0-9a-f]+$/);
   assert.equal(scan.receipt.store, 'ICA');
-  assert.equal(g.driveFiles.size, 1);
+  assert.equal([...drive.files.keys()].filter((k) => k.startsWith('file')).length, 1);
+  assert.equal([...drive.files.values()][0].meta.name, 'Delad ekonomi – kvitton');
   // A photo is only served once an entry refers to it
   assert.equal(c('tb', { action: 'receiptImage', id: scan.receiptFile }).ok, false);
   let r = c('ta', { action: 'save', entry: { type: 'utlagg', date: '2026-04-01', store: 'ICA', amount: 1895, receipt: scan.receiptFile, items: [{ name: 'Mjölk', price: 1895, shared: true }] } });

@@ -90,7 +90,12 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
       fetches.push({ url, opts });
       if (fetchStub) {
         const r = fetchStub(url, opts);
-        return { getResponseCode: () => r.status, getContentText: () => r.body ?? '' };
+        const buf = Buffer.isBuffer(r.body) ? r.body : Buffer.from(r.body ?? '', 'utf8');
+        return {
+          getResponseCode: () => r.status,
+          getContentText: () => buf.toString('utf8'),
+          getBlob: () => Utilities.newBlob(toBytes(buf), r.contentType || 'application/octet-stream'),
+        };
       }
       const out = path.join(fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'uf-')), 'body');
       const args = ['-sS', '--http1.1', '-o', out, '-w', '%{http_code}', '-X', (opts.method || 'get').toUpperCase()];
@@ -149,6 +154,7 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
     DriveApp,
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ScriptApp: {
+      getOAuthToken: () => 'fake-oauth-token',
       getProjectTriggers: () => triggers.slice(),
       deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
       newTrigger: builder,
@@ -162,4 +168,40 @@ export function createAppsScript({ dir, propsFile, sheetsFile, fetchStub, now })
     vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), context, { filename: f });
   }
   return { ctx: context, store, logs, fetches, sheets: sheets.data, triggers, driveFiles };
+}
+
+// Minimal stand-in for the Drive v3 REST calls the backend makes (create folder,
+// multipart upload, download with alt=media). Returns a fetchStub-style handler or null.
+export function createFakeDrive() {
+  const files = new Map();
+  let n = 0;
+  const handle = (url, opts = {}) => {
+    if (!url.startsWith('https://www.googleapis.com/')) return null;
+    if (!String(opts.headers?.Authorization || '').startsWith('Bearer ')) return { status: 401, body: '{}' };
+    if (url.startsWith('https://www.googleapis.com/drive/v3/files?') && opts.method === 'post') {
+      const id = 'folder' + String(++n).padStart(4, '0') + crypto.randomBytes(10).toString('hex');
+      files.set(id, { meta: JSON.parse(opts.payload) });
+      return { status: 200, body: JSON.stringify({ id }) };
+    }
+    if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+      const buf = Buffer.from(opts.payload.map((b) => b & 0xff));
+      const boundary = /boundary=(\S+)/.exec(opts.contentType)[1];
+      const parts = buf.toString('latin1').split('--' + boundary);
+      const metaPart = parts[1];
+      const mediaPart = parts[2];
+      const meta = JSON.parse(metaPart.slice(metaPart.indexOf('\r\n\r\n') + 4).trim());
+      const media = Buffer.from(mediaPart.slice(mediaPart.indexOf('\r\n\r\n') + 4, -2), 'latin1');
+      if (!files.has(meta.parents[0])) return { status: 404, body: '{}' };
+      const id = 'file' + String(++n).padStart(4, '0') + crypto.randomBytes(10).toString('hex');
+      files.set(id, { meta, media });
+      return { status: 200, body: JSON.stringify({ id }) };
+    }
+    const m = /drive\/v3\/files\/([^?]+)\?alt=media/.exec(url);
+    if (m) {
+      const f = files.get(decodeURIComponent(m[1]));
+      return f?.media ? { status: 200, body: f.media, contentType: f.meta.mimeType } : { status: 404, body: '{}' };
+    }
+    return { status: 400, body: '{}' };
+  };
+  return { files, handle };
 }

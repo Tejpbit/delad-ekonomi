@@ -6,7 +6,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createAppsScript } from './appsscript-shim.mjs';
+import { createAppsScript, createFakeDrive } from './appsscript-shim.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 const port = Number(process.argv[2] || 8787);
@@ -16,6 +16,7 @@ if (!fs.existsSync(propsFile)) {
   fs.writeFileSync(propsFile, JSON.stringify({ TOKENS: JSON.stringify({ 'test-token-a': 'p1', 'test-token-b': 'p2' }), ...(appMode ? { GEMINI_KEY: 'fake' } : {}) }));
 }
 const pushes = [];
+const fakeDrive = createFakeDrive();
 
 // In app mode Gemini is replaced by a fixed transcription of a JYSK receipt, so the
 // scan flow can be tested without a key or network.
@@ -41,7 +42,7 @@ const gas = createAppsScript({
   dir: path.join(root, '..', 'backend'),
   propsFile,
   sheetsFile: appMode ? path.join(import.meta.dirname, '.app-sheets.json') : undefined,
-  fetchStub: appMode ? (url, opts) => (url.includes('generativelanguage') ? fakeGemini(opts) : (pushes.push({ url, at: new Date().toISOString() }), { status: 201, body: '' })) : undefined,
+  fetchStub: appMode ? (url, opts) => (url.includes('generativelanguage') ? fakeGemini(opts) : fakeDrive.handle(url, opts) || (pushes.push({ url, at: new Date().toISOString() }), { status: 201, body: '' })) : undefined,
 });
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.json': 'application/json' };

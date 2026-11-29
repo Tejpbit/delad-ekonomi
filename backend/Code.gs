@@ -136,7 +136,7 @@ function authorize() {
   UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
   SpreadsheetApp.getActive().getName();
   ScriptApp.getProjectTriggers();
-  receiptFolder();
+  receiptFolderId();
   Logger.log('ok');
 }
 
