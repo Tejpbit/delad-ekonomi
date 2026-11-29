@@ -354,8 +354,8 @@ function renderIntro() {
     view.innerHTML = introCard('Så funkar det', `
       <ol class="steps">
         <li>Ni sätter båda in <strong>samma procent av varje inkomst</strong> i en gemensam pott. Tjänar någon inget en månad sätter den inte in något den månaden.</li>
-        <li>Gemensamma köp betalar ni med era egna kort och lägger in här. De <strong>delas efter hur mycket var och en har satt in</strong>, så att ni betalar lika stor andel av era inkomster.</li>
-        <li>När en av er har betalat mer än sin del föreslår appen att <strong>den andra swishar</strong> mellanskillnaden.</li>
+        <li>Det ni sätter in blir <strong>en gemensam pott som ni båda handlar från</strong>. Gemensamma köp betalar ni med era egna kort och lägger in här, så dras de från potten.</li>
+        <li>Appen håller koll på hur mycket var och en har betalat. När skillnaden mellan er blir större än <strong>en gräns ni bestämmer tillsammans</strong> (nu ${kr(S.threshold)}, ändras under Inställningar) föreslår appen att <strong>den som ligger efter swishar</strong> mellanskillnaden.</li>
       </ol>`, { skip: false });
   } else if (step === 'percent') {
     const pct = s.percent;
