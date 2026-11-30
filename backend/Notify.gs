@@ -40,23 +40,17 @@ function checkSettlement(summary, threshold, settings, now) {
 }
 
 function incomeReminder(person, summary) {
-  var mine = summary.missing.filter(function (m) { return m.person === person; });
-  var confirm = mine.filter(function (m) { return m.kind === 'bekräfta'; }).map(function (m) { return m.month; });
-  var day = Number(today().slice(8, 10));
-  var forecast = mine.filter(function (m) { return m.kind === 'prognos' && (m.month === summary.month || day >= 20); })
+  var confirm = summary.missing.filter(function (m) { return m.person === person && m.kind === 'bekräfta'; })
     .map(function (m) { return m.month; });
-  if (confirm.length) {
-    return 'Bekräfta din inkomst för ' + confirm.slice(-3).map(monthName).join(', ') + ' (även om den var 0 kr).';
-  }
-  if (forecast.length) return 'Lägg in din inkomstprognos för ' + forecast.map(monthName).join(' och ') + '.';
-  return null;
+  if (!confirm.length) return null;
+  return 'Lägg in din inkomst för ' + confirm.slice(-3).map(monthName).join(', ') + ' (även om den var 0 kr).';
 }
 
 // Runs every morning (time trigger).
 function daily() {
   var settings = Store.settings();
   var ps = people();
-  var summary = Ledger.compute(Store.entries(), ps, today());
+  var summary = Ledger.compute(Store.entries(), ps, today(), { payday: settings['löningsdag'] });
   var last = readJson('REMINDED', {});
   var now = Date.now();
   ps.forEach(function (p) {

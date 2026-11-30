@@ -438,7 +438,7 @@ function renderIntro() {
       $('#introIncomeLabel').textContent = kind === 'fast' ? 'Lön efter skatt per månad (kr)' : `Ungefär hur mycket får du i ${monthName(s.month)}, efter skatt? (kr)`;
       $('#introIncomeHelp').textContent = kind === 'fast'
         ? 'Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.'
-        : 'Det här blir en prognos. När pengarna kommit bekräftar du beloppet under Inkomster, och appen påminner dig om det.';
+        : 'Det här blir en prognos. När pengarna kommit lägger du in det riktiga beloppet under Inkomster. Appen påminner dig efter löningsdagen.';
     }));
     $('#introNext').onclick = async () => {
       if (has) return introGo(1);
@@ -578,11 +578,7 @@ function overview() {
         </div>`;
     }
   } else {
-    settle = `
-      <div class="card">
-        <h2>${set ? 'Ingen swish behövs än' : 'Ni går jämnt ut'}</h2>
-        <p class="muted small">${set ? `${esc(nameOf(set.from))} ligger ${kr(set.amount)} efter. Swish föreslås från ${kr(S.threshold)}.` : 'Ingen skillnad just nu.'}</p>
-      </div>`;
+    settle = '';
   }
 
   const held = s.persons.map((p) => Math.max(0, p.potHeld));
@@ -603,9 +599,7 @@ function overview() {
   const mine = s.missing.filter((m) => m.person === S.me);
   if (s.percent === null) alerts.push(alertLink('#/installningar', 'Ingen procentsats är satt', 'Lägg in hur många procent av inkomsten som går till potten', 'percent'));
   const confirmMine = mine.filter((m) => m.kind === 'bekräfta');
-  const forecastMine = mine.filter((m) => m.kind === 'prognos');
-  if (confirmMine.length) alerts.push(alertLink('#/inkomster', `Bekräfta inkomst för ${confirmMine.map((m) => monthName(m.month)).join(', ')}`, 'Även om den var 0 kr'));
-  if (forecastMine.length) alerts.push(alertLink('#/inkomster', `Lägg in prognos för ${forecastMine.map((m) => monthName(m.month)).join(' och ')}`, 'Tar tio sekunder'));
+  if (confirmMine.length) alerts.push(alertLink('#/inkomster', `Lägg in din inkomst för ${confirmMine.map((m) => monthName(m.month)).join(', ')}`, 'Även om den var 0 kr'));
   const theirs = s.missing.filter((m) => m.person !== S.me && m.kind === 'bekräfta');
   if (theirs.length) alerts.push(`<div class="card warn small">${esc(nameOf(theirs[0].person))} har inte bekräftat ${theirs.map((m) => monthName(m.month)).join(', ')}.</div>`);
   if (s.gaps.length) alerts.push(`<div class="card warn small"><strong>Poster saknas i arket:</strong> #${s.gaps.join(', #')}. Någon kan ha tagit bort rader direkt i Google Sheets.</div>`);
@@ -637,15 +631,16 @@ function overview() {
   const recent = S.entries.filter((e) => !e.deleted && e.type !== 'procent').sort((a, b) => b.id - a.id).slice(0, 5);
 
   view.innerHTML = `
-    ${installGuide({ dismissible: true })}
-    ${newsCard()}
+    ${pot}
     ${settle}
     ${alerts.join('')}
-    ${pot}
+    ${newsCard()}
     <div class="section-head"><h2>Senaste</h2><a href="#/historik">Visa allt</a></div>
     ${recent.length ? `<div class="card list"><ul class="list-ul">${recent.map(entryRow).join('')}</ul></div>` : '<div class="card"><p class="empty">Inget inlagt än. Tryck ＋ för att lägga till ett köp.</p></div>'}
     ${forecast}
-    ${people}`;
+    ${people}
+    ${set && set.amount < S.threshold ? `<p class="small muted" style="margin:0 6px">${esc(nameOf(set.from))} ligger ${kr(set.amount)} efter. Swish föreslås från ${kr(S.threshold)}.</p>` : ''}
+    ${installGuide({ dismissible: true })}`;
 
   bindEntryRows();
   bindInstallGuide();
@@ -803,7 +798,7 @@ function incomes() {
     </div>
     <div class="section-head"><h2>Per månad</h2></div>
     <div class="card" style="padding:12px 10px">
-      <p class="muted small" style="margin:0 6px 10px">Lägg in en prognos för de månader du vet, och bekräfta beloppet när pengarna kommit. Skriv alltid beloppet efter skatt, det som kommer in på kontot.</p>
+      <p class="muted small" style="margin:0 6px 10px">Lägg in din inkomst när pengarna har kommit. Appen påminner först efter löningsdagen (den ${S.summary.payday}:e). Vill du planera kan du lägga in en prognos i förväg, men det behövs inte. Skriv alltid beloppet efter skatt.</p>
       <table class="months">
         <tr><th></th>${S.people.map((p) => `<th><i class="dot ${personClass(p.key)}"></i>${esc(p.name)}</th>`).join('')}</tr>
         ${list.map((m) => `<tr><td class="m${m === s.month ? ' now' : ''}">${Month(m)}${m === s.month ? '<small>nu</small>' : ''}</td>${S.people.map((p) => {
@@ -1266,9 +1261,12 @@ function settings() {
     </div>
 
     <div class="card">
-      <h2>Swish</h2>
+      <h2>Gemensamt</h2>
       <label>Föreslå swish när skillnaden är minst (kr)</label>
       <input data-set="tröskel" inputmode="decimal" value="${krInput(S.threshold)}">
+      <label>Löningsdag (dag i månaden)</label>
+      <input data-set="löningsdag" inputmode="numeric" value="${S.summary.payday}">
+      <p class="small muted">Appen ber om månadens inkomst först efter den här dagen.</p>
     </div>
 
     <div class="card">

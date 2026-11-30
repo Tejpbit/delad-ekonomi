@@ -154,7 +154,9 @@ await shot(b, 'oversikt-kim');
 const view = await text(a, '#view');
 assert.match(view, /Kvar i potten[\s\S]*?17 200,50 kr/);
 assert.match(view, /Alex håller\s*10 584,92 kr/);
-assert.match(view, /Ingen swish behövs än/);
+assert.equal(await a.locator('#view .card.hero').count(), 0);
+assert.match(await a.textContent('#view > .card:first-child'), /Kvar i potten/);
+assert.match(view, /ligger 214,58 kr efter\. Swish föreslås från 500 kr/);
 
 // Below the default 500 kr threshold: no swish card yet. Lower the threshold to 100 kr.
 await a.click('a[data-tab="installningar"]');
@@ -176,7 +178,8 @@ await shot(b, 'fa-swish');
 await a.click('#paid');
 await a.click('dialog [data-yes]');
 await toastSays(a, /Swish registrerad/);
-assert.match(await text(a, '#view'), /Ni går jämnt ut/);
+assert.equal(await a.locator('#view .card.hero').count(), 0);
+assert.doesNotMatch(await text(a, '#view'), /ligger .* efter/);
 await shot(a, 'jamnt');
 
 // History: edit and delete

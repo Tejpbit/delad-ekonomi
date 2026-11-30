@@ -35,7 +35,10 @@ var Ledger = (function () {
     return parts;
   }
 
-  function compute(entries, people, today) {
+  // opts.payday: day of the month incomes are paid (default 25). A month's income is
+  // only asked for once its payday has passed; forecasts are never asked for.
+  function compute(entries, people, today, opts) {
+    var payday = Math.min(31, Math.max(1, Number((opts && opts.payday) || 25)));
     var thisMonth = monthOf(today);
     var live = entries.filter(function (e) { return !e.deleted; });
 
@@ -144,13 +147,11 @@ var Ledger = (function () {
     var starts = live.filter(function (e) { return !e.fixed && e.type !== 'aterkommande' && e.type !== 'procent'; })
       .map(function (e) { return e.month || monthOf(e.date); }).filter(Boolean).sort();
     var start = starts.length ? starts[0] : thisMonth;
+    var lastDue = Number(String(today).slice(8, 10)) >= payday ? thisMonth : addMonths(thisMonth, -1);
     var missing = [];
     people.forEach(function (p) {
-      monthsBetween(start, addMonths(thisMonth, -1)).forEach(function (m) {
+      monthsBetween(start, lastDue).forEach(function (m) {
         if (!per[p].confirmed[m]) missing.push({ person: p, month: m, kind: 'bekräfta' });
-      });
-      [thisMonth, addMonths(thisMonth, 1)].forEach(function (m) {
-        if (!per[p].confirmed[m] && !per[p].forecast[m]) missing.push({ person: p, month: m, kind: 'prognos' });
       });
     });
 
@@ -163,6 +164,7 @@ var Ledger = (function () {
 
     return {
       month: thisMonth,
+      payday: payday,
       percent: pctFor(thisMonth),
       pot: { in: owedTotal, spent: spentTotal, left: owedTotal - spentTotal },
       persons: persons,

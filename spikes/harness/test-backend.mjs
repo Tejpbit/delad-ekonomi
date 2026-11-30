@@ -110,28 +110,39 @@ assert.equal(s.saved, forecastId);
 assert.equal(s.entries.filter((e) => e.type === 'inkomst' && e.person === 'p1' && e.month === '2026-03').length, 1);
 ok('one income entry per person and month (upsert)');
 
-// Missing incomes and reminders
+// Missing incomes and reminders: nothing is asked before payday, and no forecasts
 s = call('tb', { action: 'state' });
-assert.deepEqual(s.summary.missing.filter((m) => m.person === 'p2').map((m) => m.kind + ' ' + m.month), ['prognos 2026-03', 'prognos 2026-04']);
-assert.deepEqual(s.summary.missing.filter((m) => m.person === 'p1').map((m) => m.kind + ' ' + m.month), ['prognos 2026-04']);
+assert.equal(s.summary.payday, 25);
+assert.deepEqual(s.summary.missing, []);
 const sB = pushedTo('p2');
+ctx.daily();
+assert.equal(pushedTo('p2'), sB);
+ok('before payday nothing is due, forecasts are never asked for');
+
+clock = new Date('2026-03-26T08:00:00Z');
+s = call('tb', { action: 'state' });
+assert.deepEqual(s.summary.missing.map((m) => m.kind + ' ' + m.person + ' ' + m.month), ['bekräfta p2 2026-03']);
 ctx.daily();
 assert.equal(pushedTo('p2'), sB + 1);
 assert.equal(inbox('p2').title, 'Påminnelse');
-assert.match(inbox('p2').body, /inkomstprognos för mars/);
+assert.match(inbox('p2').body, /Lägg in din inkomst för mars/);
 ctx.daily();
 assert.equal(pushedTo('p2'), sB + 1);
-clock = new Date('2026-03-14T08:00:00Z');
+clock = new Date('2026-03-30T08:00:00Z');
 ctx.daily();
 assert.equal(pushedTo('p2'), sB + 2);
-ok('daily reminder for missing forecast, at most every 3 days');
+ok('after payday the month is due; reminder at most every 3 days');
 
+// payday is a setting
 clock = new Date('2026-04-02T08:00:00Z');
-s = call('tb', { action: 'state' });
-assert.ok(s.summary.missing.some((m) => m.person === 'p2' && m.kind === 'bekräfta' && m.month === '2026-03'));
-ctx.daily();
-assert.match(inbox('p2').body, /Bekräfta din inkomst för mars/);
-ok('unconfirmed past month asks for confirmation');
+assert.equal(call('ta', { action: 'setSetting', key: 'löningsdag', value: '40' }).ok, false);
+s = call('ta', { action: 'setSetting', key: 'löningsdag', value: '1' });
+assert.equal(s.summary.payday, 1);
+assert.ok(s.summary.missing.some((m) => m.person === 'p2' && m.month === '2026-04'));
+s = call('ta', { action: 'setSetting', key: 'löningsdag', value: '25' });
+assert.ok(s.summary.missing.some((m) => m.person === 'p2' && m.month === '2026-03'));
+assert.ok(!s.summary.missing.some((m) => m.month === '2026-04'));
+ok('payday setting moves when a month becomes due');
 
 // Editing and deleting
 const ica = s.entries.find((e) => e.store === 'ICA');
@@ -228,7 +239,9 @@ ok('rounding and formatting');
   // End the rule in April: May (explicit) stays, June disappears and becomes missing
   r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '2026-04', amount: 3000000 } });
   assert.equal(alex(r).income, 3000000 * 2 + 4500000);
-  assert.ok(r.summary.missing.some((m) => m.person === 'p1' && m.month === '2026-06'));
+  assert.ok(!r.summary.missing.some((m) => m.month === '2026-06'));
+  assert.ok(c('ta', { action: 'setSetting', key: 'löningsdag', value: '10' }).summary.missing.some((m) => m.person === 'p1' && m.month === '2026-06'));
+  c('ta', { action: 'setSetting', key: 'löningsdag', value: '25' });
   assert.equal(r.summary.forecast.some((f) => f.month === '2026-07'), false);
   // The daily reminder leaves fixed months alone
   r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '', amount: 3000000 } });

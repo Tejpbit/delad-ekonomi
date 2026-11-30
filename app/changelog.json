@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-11-30-lugnare-oversikt",
+    "date": "2026-11-30",
+    "title": "Lugnare översikt",
+    "items": [
+      "Överst visas bara hur mycket som är kvar i potten.",
+      "Kortet om att swisha visas bara när någon faktiskt behöver swisha.",
+      "Appen ber inte längre om inkomstprognoser i förväg. Den påminner om månadens inkomst först efter löningsdagen, som ni ställer in under Inställningar (25:e som standard)."
+    ]
+  },
+  {
     "id": "2026-11-29-efter-skatt",
     "date": "2026-11-29",
     "title": "Inkomster räknas efter skatt",

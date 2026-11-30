@@ -88,7 +88,7 @@ function buildState(user) {
   var settings = Store.settings();
   var entries = Store.entries().map(Store.strip);
   var ps = people();
-  var summary = Ledger.compute(entries, ps, today());
+  var summary = Ledger.compute(entries, ps, today(), { payday: settings['löningsdag'] });
   var subs = readJson('SUBSCRIPTIONS', {});
   return {
     ok: true,
@@ -267,12 +267,13 @@ function deleteEntry(user, id) {
   return state;
 }
 
-var SETTING_KEYS = /^(namn:.+|swish:.+|intro:.+|tröskel)$/;
+var SETTING_KEYS = /^(namn:.+|swish:.+|intro:.+|tröskel|löningsdag)$/;
 
 function changeSetting(user, key, value) {
   if (!SETTING_KEYS.test(key)) throw new Error('Okänd inställning');
   var v = String(value === null || value === undefined ? '' : value).trim().slice(0, 100);
   if (key === 'tröskel' && !(Number(v) >= 0)) throw new Error('Ogiltig gräns');
+  if (key === 'löningsdag' && !(/^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 31)) throw new Error('Löningsdagen måste vara 1–31');
   if (/^swish:/.test(key)) v = v.replace(/[^\d+]/g, '');
   var before = Store.settings()[key];
   Store.setSetting(key, v);
