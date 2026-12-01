@@ -429,7 +429,7 @@ function renderIntro() {
          </div>
          <label for="introIncome" id="introIncomeLabel">Lön efter skatt per månad (kr)</label>
          <input id="introIncome" inputmode="decimal" placeholder="t.ex. 30 000">
-         <p class="small muted" id="introIncomeHelp">Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.</p>`,
+         <p class="small muted" id="introIncomeHelp">Räknas som bekräftad varje månad efter löningsdagen, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.</p>`,
       { next: has ? 'Nästa' : 'Spara och fortsätt' });
     let kind = 'fast';
     $$('[data-kind]').forEach((b) => (b.onclick = () => {
@@ -437,7 +437,7 @@ function renderIntro() {
       $$('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       $('#introIncomeLabel').textContent = kind === 'fast' ? 'Lön efter skatt per månad (kr)' : `Ungefär hur mycket får du i ${monthName(s.month)}, efter skatt? (kr)`;
       $('#introIncomeHelp').textContent = kind === 'fast'
-        ? 'Räknas som bekräftad varje månad, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.'
+        ? 'Räknas som bekräftad varje månad efter löningsdagen, så du slipper påminnelser. En avvikande månad kan du ändra i efterhand.'
         : 'Det här blir en prognos. När pengarna kommit lägger du in det riktiga beloppet under Inkomster. Appen påminner dig efter löningsdagen.';
     }));
     $('#introNext').onclick = async () => {
@@ -793,7 +793,7 @@ function incomes() {
   view.innerHTML = `
     <div class="card">
       <h2>Fast inkomst</h2>
-      ${rules.length ? `<ul class="list-ul">${rules.map(entryRow).join('')}</ul>` : '<p class="muted small">För lön som är densamma varje månad. Månaderna räknas som bekräftade automatiskt, och en enskild månad kan skrivas över om beloppet blev annorlunda.</p>'}
+      ${rules.length ? `<ul class="list-ul">${rules.map(entryRow).join('')}</ul>` : '<p class="muted small">För lön som är densamma varje månad. Varje månad räknas som bekräftad automatiskt efter löningsdagen, och en enskild månad kan skrivas över om beloppet blev annorlunda.</p>'}
       <div class="actions"><button class="secondary" id="newFixed">${IC.plus} Lägg till fast inkomst</button></div>
     </div>
     <div class="section-head"><h2>Per månad</h2></div>
@@ -829,7 +829,7 @@ function incomeDialog(person, month) {
   dialog(`
     <h2>${Month(month)}</h2>
     <p class="muted small">Inkomst för ${esc(nameOf(person))}${e ? ` · #${e.id}` : ''}</p>
-    ${rule ? `<p class="small card warn" style="margin:8px 0">Fast inkomst ${kr(rule.amount)} gäller den här månaden${month <= S.summary.month ? ' och räknas som bekräftad' : ''}. Fyll bara i faktisk inkomst om beloppet blev annorlunda.</p>` : ''}
+    ${rule ? `<p class="small card warn" style="margin:8px 0">Fast inkomst ${kr(rule.amount)} gäller den här månaden${month <= (S.summary.lastDue || S.summary.month) ? ' och räknas som bekräftad' : ' och räknas som bekräftad efter löningsdagen'}. Fyll bara i faktisk inkomst om beloppet blev annorlunda.</p>` : ''}
     <form>
       <label>Prognos efter skatt (kr)</label>
       <input name="forecast" inputmode="decimal" value="${krInput(e?.forecast)}" placeholder="Vad du tror att du får">

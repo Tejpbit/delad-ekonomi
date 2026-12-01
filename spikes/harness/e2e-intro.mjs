@@ -77,7 +77,8 @@ await b.waitForSelector('#tabs:not([hidden])');
 await b.click('a[data-tab="inkomster"]');
 const thisMonth = new Date().toISOString().slice(0, 7);
 assert.match(await b.textContent(`.cell[data-p="p2"][data-m="${thisMonth}"]`), /prognos\s*20 000 kr/);
-assert.match(await b.textContent(`.cell[data-p="p1"][data-m="${thisMonth}"]`), /fast ✓\s*30 000 kr/);
+// fixed income counts as confirmed once this month's payday (25th) has passed
+assert.match(await b.textContent(`.cell[data-p="p1"][data-m="${thisMonth}"]`), new Date().getDate() >= 25 ? /fast ✓\s*30 000 kr/ : /fast\s*30 000 kr/);
 await shot(b, 'efter-intro');
 
 await browser.close();

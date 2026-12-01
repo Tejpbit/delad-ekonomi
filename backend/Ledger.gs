@@ -40,6 +40,7 @@ var Ledger = (function () {
   function compute(entries, people, today, opts) {
     var payday = Math.min(31, Math.max(1, Number((opts && opts.payday) || 25)));
     var thisMonth = monthOf(today);
+    var lastDue = Number(String(today).slice(8, 10)) >= payday ? thisMonth : addMonths(thisMonth, -1);
     var live = entries.filter(function (e) { return !e.deleted; });
 
     var pcts = live
@@ -59,8 +60,8 @@ var Ledger = (function () {
     var noPercent = {};
     var forecastByMonth = {};
 
-    // A fixed monthly income counts as confirmed for every month it covers up to this
-    // month, unless that month has its own confirmed amount; later months get it as a
+    // A fixed monthly income counts as confirmed for every month whose payday has passed,
+    // unless that month has its own confirmed amount; later months get it as a
     // forecast. Overlapping rules: the one starting latest wins.
     var rules = live
       .filter(function (e) { return e.type === 'aterkommande' && per[e.person] && e.month && e.amount !== null; })
@@ -82,11 +83,11 @@ var Ledger = (function () {
       var e = explicit[key];
       if (e && e.amount !== null) return;
       var virtual = null;
-      if (m <= thisMonth) virtual = { type: 'inkomst', person: r.person, month: m, amount: r.amount, forecast: null, fixed: r.id };
+      if (m <= lastDue) virtual = { type: 'inkomst', person: r.person, month: m, amount: r.amount, forecast: null, fixed: r.id };
       else if (!e || e.forecast === null) virtual = { type: 'inkomst', person: r.person, month: m, amount: null, forecast: r.amount, fixed: r.id };
       if (virtual) {
         live.push(virtual);
-        fixedMonths.push({ person: r.person, month: m, rule: r.id, amount: r.amount, confirmed: m <= thisMonth });
+        fixedMonths.push({ person: r.person, month: m, rule: r.id, amount: r.amount, confirmed: m <= lastDue });
       }
     });
 
@@ -147,7 +148,6 @@ var Ledger = (function () {
     var starts = live.filter(function (e) { return !e.fixed && e.type !== 'aterkommande' && e.type !== 'procent'; })
       .map(function (e) { return e.month || monthOf(e.date); }).filter(Boolean).sort();
     var start = starts.length ? starts[0] : thisMonth;
-    var lastDue = Number(String(today).slice(8, 10)) >= payday ? thisMonth : addMonths(thisMonth, -1);
     var missing = [];
     people.forEach(function (p) {
       monthsBetween(start, lastDue).forEach(function (m) {
@@ -165,6 +165,7 @@ var Ledger = (function () {
     return {
       month: thisMonth,
       payday: payday,
+      lastDue: lastDue,
       percent: pctFor(thisMonth),
       pot: { in: owedTotal, spent: spentTotal, left: owedTotal - spentTotal },
       persons: persons,

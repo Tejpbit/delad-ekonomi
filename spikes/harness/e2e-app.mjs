@@ -199,17 +199,18 @@ await toastSays(a, /borttagen/);
 assert.equal(await a.locator('.entry.deleted').count(), 1);
 await shot(a, 'historik');
 
-// Fixed monthly income: this month becomes confirmed, next month shows as fixed forecast
+// Fixed monthly income: this month is confirmed once its payday (25th) has passed, later months show as fixed forecast
+const paidThisMonth = new Date().getDate() >= 25;
 await a.click('a[data-tab="inkomster"]');
 await a.click('#newFixed');
 await a.fill('dialog input[name="amount"]', '30 000');
 await a.fill('dialog input[name="month"]', thisMonth);
 await a.click('dialog button:not([type])');
 await toastSays(a, /Fast inkomst sparad/);
-assert.match(await text(a, `.cell[data-p="p1"][data-m="${thisMonth}"]`), /fast ✓\s*30 000 kr/);
+assert.match(await text(a, `.cell[data-p="p1"][data-m="${thisMonth}"]`), paidThisMonth ? /fast ✓\s*30 000 kr/ : /prognos\s*35 000 kr/);
 assert.match(await text(a, `.cell[data-p="p1"][data-m="${addMonths(thisMonth, 2)}"]`), /fast\s*30 000 kr/);
 await a.click(`.cell[data-p="p1"][data-m="${thisMonth}"]`);
-assert.match(await text(a, 'dialog'), /Fast inkomst 30 000 kr gäller den här månaden och räknas som bekräftad/);
+assert.match(await text(a, 'dialog'), paidThisMonth ? /Fast inkomst 30 000 kr gäller den här månaden och räknas som bekräftad\./ : /och räknas som bekräftad efter löningsdagen/);
 await shot(a, 'fast-inkomst-dialog');
 await a.click('dialog [data-close]');
 await shot(a, 'fast-inkomst');

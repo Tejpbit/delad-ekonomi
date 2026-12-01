@@ -224,18 +224,20 @@ ok('rounding and formatting');
   assert.equal(r.saved, ruleId);
   assert.equal(r.entries.filter((e) => e.type === 'aterkommande').length, 1);
   const alex = (st) => st.summary.persons.find((p) => p.key === 'p1');
-  // March..June confirmed at 30 000 → 4 × 6 000 owed
-  assert.equal(alex(r).income, 12000000);
-  assert.equal(alex(r).owed, 2400000);
+  // 15 June, payday 25: March..May confirmed at 30 000 → 3 × 6 000 owed, June still a forecast
+  assert.equal(alex(r).income, 9000000);
+  assert.equal(alex(r).owed, 1800000);
   assert.deepEqual(r.summary.missing.filter((m) => m.person === 'p1'), []);
-  assert.deepEqual(r.summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05', '2026-06']);
-  assert.equal(r.summary.forecast.find((f) => f.month === '2026-07').amount, 600000);
+  assert.deepEqual(r.summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05']);
+  assert.equal(r.summary.forecast.find((f) => f.month === '2026-06').amount, 600000);
+  assert.deepEqual(c('ta', { action: 'setSetting', key: 'löningsdag', value: '15' }).summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05', '2026-06']);
+  c('ta', { action: 'setSetting', key: 'löningsdag', value: '25' });
   // Holiday pay in May overrides that month only
   r = c('ta', { action: 'save', entry: { type: 'inkomst', month: '2026-05', amount: 4500000 } });
-  assert.equal(alex(r).income, 13500000);
+  assert.equal(alex(r).income, 10500000);
   // A forecast alone does not replace the fixed income for a past month
   r = c('ta', { action: 'save', entry: { type: 'inkomst', month: '2026-04', forecast: 1000000 } });
-  assert.equal(alex(r).income, 13500000);
+  assert.equal(alex(r).income, 10500000);
   // End the rule in April: May (explicit) stays, June disappears and becomes missing
   r = c('ta', { action: 'save', entry: { id: ruleId, type: 'aterkommande', month: '2026-03', endMonth: '2026-04', amount: 3000000 } });
   assert.equal(alex(r).income, 3000000 * 2 + 4500000);
