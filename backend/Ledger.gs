@@ -135,7 +135,8 @@ var Ledger = (function () {
         swishOut: x.swishOut,
         swishIn: x.swishIn,
         balance: x.paid + x.swishOut - x.swishIn - shares[i],
-        potHeld: x.owed - shares[i],
+        potHeld: x.owed - x.paid - x.swishOut + x.swishIn,
+        potShare: x.owed - shares[i],
       };
     });
 

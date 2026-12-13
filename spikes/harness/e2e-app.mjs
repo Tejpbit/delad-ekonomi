@@ -153,7 +153,7 @@ await shot(b, 'oversikt-kim');
 // Owed: Alex 12 000, Kim 7 500; spent 2 299,50; Alex's share = 2299.50*12000/19500 = 1415.08
 const view = await text(a, '#view');
 assert.match(view, /Kvar i potten[\s\S]*?17 200,50 kr/);
-assert.match(view, /Alex håller\s*10 584,92 kr/);
+assert.match(view, /Alex har på kontot\s*10 799,50 kr/);
 assert.equal(await a.locator('#view .card.hero').count(), 0);
 assert.match(await a.textContent('#view > .card:first-child'), /Kvar i potten/);
 assert.match(view, /ligger 214,58 kr efter\. Swish föreslås från 500 kr/);

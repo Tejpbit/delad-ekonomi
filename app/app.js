@@ -589,7 +589,7 @@ function overview() {
       <div class="pot-head"><span class="label">Kvar i potten</span><span class="chip">${s.percent ?? '?'} % av inkomst</span></div>
       <div class="big">${kr(s.pot.left)}</div>
       <div class="split${heldSum ? '' : ' empty'}">${held.map((h) => `<span style="flex:${heldSum ? h : 1}"></span>`).join('')}</div>
-      <div class="held">${s.persons.map((p) => `<div><span class="who"><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))} håller</span><strong>${kr(p.potHeld)}</strong></div>`).join('')}</div>
+      <div class="held">${s.persons.map((p) => `<div><span class="who"><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))} har på kontot</span><strong>${kr(p.potHeld)}</strong></div>`).join('')}</div>
       <div class="row" style="margin-top:10px"><span class="label">Insatt</span><span class="value">${kr(s.pot.in)}</span></div>
       <div class="row"><span class="label">Använt</span><span class="value">${kr(s.pot.spent)}</span></div>
     </div>`;
@@ -620,9 +620,11 @@ function overview() {
           ['Andel av köpen', 'share'],
         ].map(([label, k]) => `<tr><td class="muted small">${label}</td>${s.persons.map((p) => `<td>${kr(p[k])}</td>`).join('')}</tr>`).join('')}
         <tr><td class="muted small">Swish netto</td>${s.persons.map((p) => `<td>${kr(p.swishOut - p.swishIn, { sign: true })}</td>`).join('')}</tr>
+        <tr><td class="muted small">Har på kontot</td>${s.persons.map((p) => `<td>${kr(p.potHeld)}</td>`).join('')}</tr>
+        <tr><td class="muted small">Del av potten</td>${s.persons.map((p) => `<td>${kr(p.potShare)}</td>`).join('')}</tr>
         <tr><td><strong>Saldo</strong></td>${s.persons.map((p) => `<td><strong class="${p.balance < 0 ? 'neg' : p.balance > 0 ? 'pos' : ''}">${kr(p.balance, { sign: true })}</strong></td>`).join('')}</tr>
       </table>
-      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster.</p>
+      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster. "Har på kontot" är hur mycket av potten som ligger hos var och en. "Del av potten" är hur mycket som är ens eget. Skillnaden är saldot, och den jämnas ut med en swish.</p>
     </div>`;
 
   const forecast = s.forecast.length

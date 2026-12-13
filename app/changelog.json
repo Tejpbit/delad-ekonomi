@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-13-har-pa-kontot",
+    "date": "2026-12-13",
+    "title": "Vem har pengarna",
+    "items": [
+      "Överst visas nu hur mycket av potten var och en har på sitt konto. Får du tillbaka pengar ökar din del direkt.",
+      "Under Per person ser ni både vad var och en har på kontot och hur stor del av potten som är ens egen. Skillnaden jämnas ut med en swish."
+    ]
+  },
+  {
     "id": "2026-12-13-pengar-tillbaka",
     "date": "2026-12-13",
     "title": "Pengar tillbaka",

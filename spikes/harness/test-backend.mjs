@@ -77,7 +77,8 @@ assert.equal(s.summary.pot.spent, 900000);
 assert.equal(s.summary.pot.left, 900000);
 assert.deepEqual([a.share, b.share], [600000, 300000]);
 assert.deepEqual([a.balance, b.balance], [-300000, 300000]);
-assert.deepEqual([a.potHeld, b.potHeld], [600000, 300000]);
+assert.deepEqual([a.potShare, b.potShare], [600000, 300000]);
+assert.deepEqual([a.potHeld, b.potHeld], [900000, 0]);
 assert.deepEqual(s.summary.settlement, { from: 'p1', to: 'p2', amount: 300000 });
 ok('costs split by contribution; p1 owes p2 3 000 kr');
 
@@ -227,6 +228,7 @@ ok('rounding and formatting');
   assert.equal(r.summary.pot.left, 600000);
   const p1 = r.summary.persons.find((p) => p.key === 'p1');
   assert.equal(p1.paid, -200000);
+  assert.deepEqual(r.summary.persons.map((p) => p.potHeld), [500000, 100000]);
   assert.deepEqual(r.summary.settlement, { from: 'p1', to: 'p2', amount: 200000 });
   assert.match(JSON.parse(g.store.INBOX).p2.at(-1).body, /pengar tillbaka 2 000 kr från Hotell till/);
   assert.equal(c('ta', { action: 'save', entry: { type: 'aterbetalning', amount: -5 } }).ok, false);
