@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-13-pengar-tillbaka",
+    "date": "2026-12-13",
+    "title": "Pengar tillbaka",
+    "items": [
+      "Under + finns nu \"Tillbaka\" för pengar ni får tillbaka för något gemensamt, till exempel en avbokning eller en retur.",
+      "Beloppet blir tillgängligt i potten igen, och du väljer vem av er som fick pengarna så att swish-förslaget blir rätt."
+    ]
+  },
+  {
     "id": "2026-12-01-fast-lon-loningsdag",
     "date": "2026-12-01",
     "title": "Fast lön räknas på löningsdagen",

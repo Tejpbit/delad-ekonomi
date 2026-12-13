@@ -210,6 +210,29 @@ assert.equal(ctx.kr(123456789), '1 234 567,89 kr');
 assert.equal(ctx.kr(-50000), '−500 kr');
 ok('rounding and formatting');
 
+// Money back (a cancelled booking): back in the pot, and the one who got it holds it
+{
+  const g = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), now: () => new Date('2026-06-28T08:00:00Z'), fetchStub: () => ({ status: 201, body: '' }) });
+  g.store.TOKENS = JSON.stringify({ ta: 'p1', tb: 'p2' });
+  const c = (t, body) => JSON.parse(g.ctx.doPost({ postData: { contents: JSON.stringify({ token: t, ...body }) } }).getContent());
+  c('ta', { action: 'save', entry: { type: 'procent', month: '2026-06', amount: 1000 } });
+  c('ta', { action: 'save', entry: { type: 'inkomst', month: '2026-06', amount: 3000000 } });
+  c('tb', { action: 'save', entry: { type: 'inkomst', month: '2026-06', amount: 3000000 } });
+  let r = c('tb', { action: 'save', entry: { type: 'utlagg', amount: 200000, store: 'Hotell' } });
+  assert.equal(r.summary.pot.left, 400000);
+  assert.deepEqual(r.summary.settlement, { from: 'p1', to: 'p2', amount: 100000 });
+  r = c('ta', { action: 'save', entry: { type: 'aterbetalning', amount: 200000, store: 'Hotell' } });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.summary.pot.spent, 0);
+  assert.equal(r.summary.pot.left, 600000);
+  const p1 = r.summary.persons.find((p) => p.key === 'p1');
+  assert.equal(p1.paid, -200000);
+  assert.deepEqual(r.summary.settlement, { from: 'p1', to: 'p2', amount: 200000 });
+  assert.match(JSON.parse(g.store.INBOX).p2.at(-1).body, /pengar tillbaka 2 000 kr från Hotell till/);
+  assert.equal(c('ta', { action: 'save', entry: { type: 'aterbetalning', amount: -5 } }).ok, false);
+  ok('money back returns to the pot; the one who got it owes it');
+}
+
 // Fixed monthly income: counts as confirmed, can be overridden per month, can end
 {
   const g = createAppsScript({ dir: path.join(import.meta.dirname, '..', '..', 'backend'), now: () => new Date('2026-06-15T08:00:00Z'), fetchStub: () => ({ status: 201, body: '' }) });

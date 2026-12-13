@@ -2,7 +2,7 @@
 // Every write runs under a script lock, is logged in the "Logg" sheet and tells the
 // other person with a push notification.
 
-var TYPES = ['inkomst', 'aterkommande', 'utlagg', 'swish', 'procent'];
+var TYPES = ['inkomst', 'aterkommande', 'utlagg', 'aterbetalning', 'swish', 'procent'];
 var DEFAULT_THRESHOLD = 50000;
 
 // Sorted so replacing a token never reorders people (order decides colours and admin).
@@ -161,6 +161,14 @@ function cleanEntry(input, existing, user) {
     if (ps.indexOf(e.person) < 0) throw new Error('Okänd person');
     if (!isDate(e.date)) throw new Error('Ogiltigt datum');
     if (e.amount === null || e.amount === 0) throw new Error('Ange ett belopp');
+  } else if (type === 'aterbetalning') {
+    e.person = String(input.person || user);
+    e.date = String(input.date || today());
+    e.amount = money(input.amount);
+    e.store = String(input.store || '').slice(0, 100);
+    if (ps.indexOf(e.person) < 0) throw new Error('Okänd person');
+    if (!isDate(e.date)) throw new Error('Ogiltigt datum');
+    if (e.amount === null || e.amount <= 0) throw new Error('Ange ett belopp');
   } else if (type === 'swish') {
     e.from = String(input.from || user);
     e.to = String(input.to || '');
@@ -188,6 +196,8 @@ function describe(e, settings) {
       return 'fast inkomst ' + kr(e.amount) + '/mån från ' + e.month + (e.endMonth ? ' till ' + e.endMonth : '');
     case 'utlagg':
       return 'utlägg ' + kr(e.amount) + (e.store ? ' på ' + e.store : '');
+    case 'aterbetalning':
+      return 'pengar tillbaka ' + kr(e.amount) + (e.store ? ' från ' + e.store : '') + ' till ' + nameOf(e.person, settings);
     case 'swish':
       return 'swish ' + kr(e.amount) + ' från ' + nameOf(e.from, settings) + ' till ' + nameOf(e.to, settings);
     case 'procent':

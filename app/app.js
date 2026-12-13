@@ -16,6 +16,7 @@ const IC = {
   receipt: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>'),
   briefcase: svg('<rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
   repeat: svg('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
+  refund: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
   swish: svg('<path d="M7 17 17 7"/><path d="M8 7h9v9"/>', 18, 2.2),
   percent: svg('<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>'),
   calendar: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>', 18),
@@ -26,12 +27,12 @@ const IC = {
   pencil: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>', 18),
   image: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>', 18),
 };
-const TYPE_ICON = { utlagg: 'receipt', inkomst: 'briefcase', aterkommande: 'repeat', swish: 'swish', procent: 'percent' };
+const TYPE_ICON = { utlagg: 'receipt', aterbetalning: 'refund', inkomst: 'briefcase', aterkommande: 'repeat', swish: 'swish', procent: 'percent' };
 function iconFor(e) {
   const who = e.type === 'swish' ? 'ok' : e.type === 'procent' ? '' : personClass(e.person || e.createdBy) === 'b' ? 'b' : '';
   return `<span class="ico ${who}">${IC[TYPE_ICON[e.type]] || ''}</span>`;
 }
-const TYPE_NAME = { utlagg: 'Utlägg', inkomst: 'Inkomst', aterkommande: 'Fast inkomst', swish: 'Swish', procent: 'Procentsats' };
+const TYPE_NAME = { utlagg: 'Utlägg', aterbetalning: 'Pengar tillbaka', inkomst: 'Inkomst', aterkommande: 'Fast inkomst', swish: 'Swish', procent: 'Procentsats' };
 
 let S = null;
 let scanned = null;
@@ -662,6 +663,7 @@ async function recordSwish(from, to, amount) {
 function entryTitle(e) {
   switch (e.type) {
     case 'utlagg': return e.store || e.note || 'Utlägg';
+    case 'aterbetalning': return `Tillbaka${e.store ? ` från ${e.store}` : ''}`;
     case 'inkomst': return `Inkomst ${monthName(e.month)}`;
     case 'aterkommande': return 'Fast inkomst';
     case 'swish': return `Swish ${nameOf(e.from)} → ${nameOf(e.to)}`;
@@ -681,6 +683,7 @@ function entryAmount(e) {
   if (e.type === 'procent') return `${e.amount / 100} %`;
   if (e.type === 'inkomst') return (e.amount ? '+' : '') + kr(e.amount ?? e.forecast);
   if (e.type === 'aterkommande') return kr(e.amount) + '/mån';
+  if (e.type === 'aterbetalning') return '+' + kr(e.amount);
   return kr(e.amount);
 }
 
@@ -688,7 +691,7 @@ const entryRow = (e) => `
   <li class="entry${e.deleted ? ' deleted' : ''}" data-id="${e.id}">
     ${iconFor(e)}
     <span class="main"><span class="t">${esc(entryTitle(e))}</span><span class="s">${esc(entrySub(e))}</span></span>
-    <span class="amount${e.type === 'inkomst' && e.amount ? ' in' : ''}">${entryAmount(e)}</span>
+    <span class="amount${(e.type === 'inkomst' && e.amount) || e.type === 'aterbetalning' ? ' in' : ''}">${entryAmount(e)}</span>
   </li>`;
 
 function bindEntryRows() {
@@ -704,6 +707,7 @@ function openEntry(id) {
   const rows = [
     ['Typ', TYPE_NAME[e.type]],
     e.type === 'utlagg' ? ['Betalare', nameOf(e.person)] : null,
+    e.type === 'aterbetalning' ? ['Fick pengarna', nameOf(e.person)] : null,
     e.type === 'inkomst' || e.type === 'aterkommande' ? ['Person', nameOf(e.person)] : null,
     e.type === 'aterkommande' ? ['Period', `${monthName(e.month, true)} – ${e.endMonth ? monthName(e.endMonth, true) : 'tills vidare'}`] : null,
     e.type === 'inkomst' ? ['Prognos', kr(e.forecast)] : null,
@@ -756,8 +760,8 @@ function entryForm(e) {
     <form>
       ${isSwish
         ? `<div class="grid2"><div><label>Från</label><select name="from">${personOptions(e.from)}</select></div><div><label>Till</label><select name="to">${personOptions(e.to)}</select></div></div>`
-        : `<label>Betalare</label><select name="person">${personOptions(e.person)}</select>
-           <label>Butik / vad</label><input name="store" value="${esc(e.store)}">`}
+        : `<label>${e.type === 'aterbetalning' ? 'Vem fick pengarna' : 'Betalare'}</label><select name="person">${personOptions(e.person)}</select>
+           <label>${e.type === 'aterbetalning' ? 'Från vem / vad' : 'Butik / vad'}</label><input name="store" value="${esc(e.store)}">`}
       <div class="grid2">
         <div><label>Belopp (kr)</label><input name="amount" inputmode="decimal" value="${krInput(e.amount)}" required></div>
         <div><label>Datum</label><input name="date" type="date" value="${esc(e.date)}" required></div>
@@ -1017,12 +1021,12 @@ function editItemsDialog(e) {
 let addMode = 'scan';
 
 function addExpense() {
-  const tabs = [['scan', 'Kvitto'], ['manual', 'Skriv in'], ['swish', 'Swish']];
+  const tabs = [['scan', 'Kvitto'], ['manual', 'Skriv in'], ['refund', 'Tillbaka'], ['swish', 'Swish']];
   view.innerHTML = `
     <div class="seg" role="group">${tabs.map(([k, t]) => `<button data-mode="${k}" aria-pressed="${addMode === k}">${t}</button>`).join('')}</div>
     <div id="addBody"></div>`;
   $$('[data-mode]').forEach((b) => (b.onclick = () => { addMode = b.dataset.mode; addExpense(); }));
-  ({ scan: scanForm, manual: manualForm, swish: swishForm })[addMode]($('#addBody'));
+  ({ scan: scanForm, manual: manualForm, refund: refundForm, swish: swishForm })[addMode]($('#addBody'));
 }
 
 function scanForm(root) {
@@ -1180,6 +1184,31 @@ function manualForm(root) {
   };
 }
 
+function refundForm(root) {
+  root.innerHTML = `
+    <div class="card">
+      <h2>Pengar tillbaka</h2>
+      <p class="muted small">När ni får tillbaka pengar för något gemensamt, till exempel en avbokning eller en retur. Beloppet blir tillgängligt i potten igen, och den som fick pengarna räknas som att den har dem.</p>
+      <form>
+        <label>Belopp (kr)</label><input name="amount" inputmode="decimal" required placeholder="0">
+        <label>Från vem / vad</label><input name="store" placeholder="t.ex. hotellet, retur på ICA">
+        <div class="grid2">
+          <div><label>Datum</label><input name="date" type="date" value="${S.today}" required></div>
+          <div><label>Vem fick pengarna</label><select name="person">${personOptions(S.me)}</select></div>
+        </div>
+        <label>Beskrivning</label><input name="note">
+        <div class="actions"><button>Spara</button></div>
+      </form>
+    </div>`;
+  $('form', root).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const amount = parseKr(f.amount);
+    if (!amount || amount < 0) return toast('Ange ett belopp', true);
+    if (await mutate('save', { entry: { type: 'aterbetalning', ...f, amount } }, `${kr(amount)} tillbaka sparat`)) location.hash = '#/';
+  };
+}
+
 function swishForm(root) {
   const o = other();
   root.innerHTML = `
@@ -1213,7 +1242,7 @@ let historyFilter = 'alla';
 function historyView() {
   const filters = [['alla', 'Alla'], ['utlagg', 'Utlägg'], ['inkomst', 'Inkomster'], ['swish', 'Swish']];
   const list = S.entries
-    .filter((e) => historyFilter === 'alla' || e.type === historyFilter)
+    .filter((e) => historyFilter === 'alla' || e.type === historyFilter || (historyFilter === 'utlagg' && e.type === 'aterbetalning'))
     .sort((a, b) => b.id - a.id);
   view.innerHTML = `
     <div class="seg" role="group">${filters.map(([k, t]) => `<button data-f="${k}" aria-pressed="${historyFilter === k}">${t}</button>`).join('')}</div>

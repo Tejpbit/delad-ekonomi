@@ -108,6 +108,8 @@ var Ledger = (function () {
         }
       } else if (e.type === 'utlagg' && per[e.person] && e.amount !== null) {
         per[e.person].paid += e.amount;
+      } else if (e.type === 'aterbetalning' && per[e.person] && e.amount !== null) {
+        per[e.person].paid -= e.amount;
       } else if (e.type === 'swish' && per[e.from] && per[e.to] && e.amount !== null) {
         per[e.from].swishOut += e.amount;
         per[e.to].swishIn += e.amount;

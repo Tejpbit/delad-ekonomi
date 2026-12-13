@@ -199,6 +199,20 @@ await toastSays(a, /borttagen/);
 assert.equal(await a.locator('.entry.deleted').count(), 1);
 await shot(a, 'historik');
 
+// Money back from a cancelled booking: Alex got it, so it shows in history and Alex now owes Kim
+await a.click('a[data-tab="ny"]');
+await a.click('[data-mode="refund"]');
+await a.fill('input[name="amount"]', '800');
+await a.fill('input[name="store"]', 'Hotellet');
+await a.click('#addBody form button');
+await toastSays(a, /800 kr tillbaka sparat/);
+await a.waitForSelector('#view .card.hero');
+assert.match(await text(a, '#view'), /Använt\s*299 kr/);
+assert.match(await text(a, '#view'), /Du ska swisha Kim/);
+await shot(a, 'pengar-tillbaka');
+await a.click('a[data-tab="historik"]');
+assert.match(await text(a, '.entry:has-text("Hotellet")'), /Tillbaka från Hotellet.*\+800 kr/s);
+
 // Fixed monthly income: this month is confirmed once its payday (25th) has passed, later months show as fixed forecast
 const paidThisMonth = new Date().getDate() >= 25;
 await a.click('a[data-tab="inkomster"]');
