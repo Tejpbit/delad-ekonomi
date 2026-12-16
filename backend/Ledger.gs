@@ -35,6 +35,40 @@ var Ledger = (function () {
     return parts;
   }
 
+  function incomeDate(month, payday, today) {
+    var lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    var day = Math.min(payday, lastDay);
+    var date = month + '-' + (day < 10 ? '0' : '') + day;
+    return date < today ? date : today;
+  }
+
+  // The pot after each entry in date order; the last step equals the current totals.
+  function timelineOf(steps, people) {
+    var sum = {};
+    people.forEach(function (p) { sum[p] = { owed: 0, paid: 0, swish: 0 }; });
+    return steps
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id; })
+      .map(function (st) {
+        Object.keys(st.change).forEach(function (p) {
+          Object.keys(st.change[p]).forEach(function (k) { sum[p][k] += st.change[p][k]; });
+        });
+        var owed = people.reduce(function (s, p) { return s + sum[p].owed; }, 0);
+        var spent = people.reduce(function (s, p) { return s + sum[p].paid; }, 0);
+        var shares = splitByWeight(spent, people.map(function (p) { return sum[p].owed; }));
+        return {
+          id: st.id,
+          date: st.date,
+          month: st.month || '',
+          amount: st.amount,
+          pot: { in: owed, spent: spent, left: owed - spent },
+          persons: people.map(function (p, i) {
+            var x = sum[p];
+            return { key: p, potHeld: x.owed - x.paid - x.swish, potShare: x.owed - shares[i], balance: x.paid + x.swish - shares[i] };
+          }),
+        };
+      });
+  }
+
   // opts.payday: day of the month incomes are paid (default 25). A month's income is
   // only asked for once its payday has passed; forecasts are never asked for.
   function compute(entries, people, today, opts) {
@@ -59,6 +93,10 @@ var Ledger = (function () {
     var problems = [];
     var noPercent = {};
     var forecastByMonth = {};
+    var steps = [];
+    function addStep(e, date, amount, change) {
+      steps.push({ id: e.fixed || e.id, date: date, month: e.month, amount: amount, change: change });
+    }
 
     // A fixed monthly income counts as confirmed for every month whose payday has passed,
     // unless that month has its own confirmed amount; later months get it as a
@@ -98,7 +136,13 @@ var Ledger = (function () {
           per[e.person].confirmed[e.month] = true;
           per[e.person].income += e.amount;
           if (pct === null) noPercent[e.month] = true;
-          else per[e.person].owed += Math.round((e.amount * pct) / 100);
+          else {
+            var part = Math.round((e.amount * pct) / 100);
+            per[e.person].owed += part;
+            var put = {};
+            put[e.person] = { owed: part };
+            if (part) addStep(e, incomeDate(e.month, payday, today), part, put);
+          }
         } else if (e.forecast !== null) {
           per[e.person].forecast[e.month] = true;
           if (e.fixed && e.month > addMonths(thisMonth, 6)) return;
@@ -106,13 +150,19 @@ var Ledger = (function () {
             forecastByMonth[e.month] = (forecastByMonth[e.month] || 0) + Math.round((e.forecast * pct) / 100);
           }
         }
-      } else if (e.type === 'utlagg' && per[e.person] && e.amount !== null) {
-        per[e.person].paid += e.amount;
-      } else if (e.type === 'aterbetalning' && per[e.person] && e.amount !== null) {
-        per[e.person].paid -= e.amount;
+      } else if ((e.type === 'utlagg' || e.type === 'aterbetalning') && per[e.person] && e.amount !== null) {
+        var cost = e.type === 'utlagg' ? e.amount : -e.amount;
+        per[e.person].paid += cost;
+        var bought = {};
+        bought[e.person] = { paid: cost };
+        addStep(e, e.date, -cost, bought);
       } else if (e.type === 'swish' && per[e.from] && per[e.to] && e.amount !== null) {
         per[e.from].swishOut += e.amount;
         per[e.to].swishIn += e.amount;
+        var moved = {};
+        moved[e.from] = { swish: e.amount };
+        moved[e.to] = { swish: -e.amount };
+        addStep(e, e.date, 0, moved);
       }
     });
 
@@ -178,6 +228,7 @@ var Ledger = (function () {
       gaps: gaps,
       problems: problems,
       fixed: fixedMonths,
+      timeline: timelineOf(steps, people),
     };
   }
 

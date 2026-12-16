@@ -125,6 +125,26 @@ p { margin: 6px 0; }
 .held div { display: flex; flex-direction: column; gap: 2px; }
 .held .who { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .held strong { font-size: 16px; }
+.pot-part { margin-top: 16px; }
+.pot-part > .label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.pot-part .split { margin: 6px 0 8px; }
+button.chip { border: 0; min-height: 0; color: var(--accent-soft-ink); background: var(--accent-soft); }
+.scrub { border-top: 1px solid var(--line-soft); padding-top: 8px; }
+.scrub-bar { display: flex; align-items: center; gap: 4px; }
+.scrub-bar input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; accent-color: var(--accent); touch-action: pan-y; }
+.scrub-bar button { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+.scrub-bar button:disabled { opacity: 0.3; }
+.scrub-bar .back svg { transform: rotate(180deg); }
+#potStep { min-height: 44px; display: flex; align-items: center; }
+#potStep p { margin: 0; width: 100%; text-align: center; }
+.step { width: 100%; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; gap: 8px; background: var(--chip); color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; }
+.step span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step strong { white-space: nowrap; }
+.effect { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.effect th { text-align: right; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 0 4px 6px; }
+.effect th:first-child { text-align: left; padding-left: 0; }
+.effect td { text-align: right; padding: 6px 0 6px 6px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
+.effect td:first-child { text-align: left; padding-left: 0; white-space: normal; }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
 .row:last-child { border-bottom: 0; }
 .row .label { color: var(--muted); }

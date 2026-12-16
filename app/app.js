@@ -551,6 +551,83 @@ function bindInstallGuide() {
 }
 
 // ---------- overview ----------
+const EMPTY_POT = () => ({ pot: { in: 0, spent: 0, left: 0 }, persons: S.people.map((p) => ({ key: p.key, potHeld: 0, potShare: 0, balance: 0 })) });
+
+// i = number of timeline steps included; all of them is the pot as it is now.
+function potBody(i) {
+  const steps = S.summary.timeline || [];
+  const now = i >= steps.length;
+  const at = now ? S.summary : i ? steps[i - 1] : EMPTY_POT();
+  const block = (label, key) => {
+    const parts = at.persons.map((p) => Math.max(0, p[key]));
+    const sum = parts.reduce((a, b) => a + b, 0);
+    return `
+      <div class="pot-part" data-part="${key}">
+        <span class="label">${label}</span>
+        <div class="split${sum ? '' : ' empty'}">${parts.map((v) => `<span style="flex:${sum ? v : 1}"></span>`).join('')}</div>
+        <div class="held">${at.persons.map((p) => `<div><span class="who"><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))}</span><strong>${kr(p[key])}</strong></div>`).join('')}</div>
+      </div>`;
+  };
+  return `
+    <div class="pot-head"><span class="label">${now ? 'Kvar i potten' : i ? `I potten ${dateLabel(at.date)}` : 'Innan ni började'}</span>${now ? `<span class="chip">${S.summary.percent ?? '?'} % av inkomst</span>` : '<button class="chip" id="potToNow">Tillbaka till nu</button>'}</div>
+    <div class="big">${kr(at.pot.left)}</div>
+    ${block('Har på kontot', 'potHeld')}
+    ${block('Äger av potten', 'potShare')}
+    <div class="row" style="margin-top:10px"><span class="label">Insatt</span><span class="value">${kr(at.pot.in)}</span></div>
+    <div class="row"><span class="label">Använt</span><span class="value">${kr(at.pot.spent)}</span></div>`;
+}
+
+function potStep(i) {
+  const steps = S.summary.timeline;
+  if (i >= steps.length) return '<p class="small muted">Dra bakåt för att se hur potten har ändrats.</p>';
+  if (!i) return '<p class="small muted">Dra framåt för att se vad som hände.</p>';
+  const st = steps[i - 1];
+  const e = S.entries.find((x) => x.id === st.id);
+  return `<button class="step" data-step="${st.id}" data-month="${st.month}"><span>${esc(stepTitle(e, st))}</span><strong>${st.amount ? kr(st.amount, { sign: true }) : kr(e.amount)}</strong>${IC.chevron}</button>`;
+}
+
+const stepTitle = (e, st) => (e.type === 'aterkommande' ? `Fast inkomst ${monthName(st.month)}` : entryTitle(e));
+
+function bindPot() {
+  const range = $('#potRange');
+  if (!range) return;
+  const go = (i) => {
+    range.value = i;
+    const at = Number(range.value);
+    $('#potNow').innerHTML = potBody(at);
+    $('#potStep').innerHTML = potStep(at);
+    $('#potBack').disabled = at === 0;
+    $('#potForward').disabled = at === Number(range.max);
+    $('#potToNow')?.addEventListener('click', () => go(range.max));
+    $('[data-step]')?.addEventListener('click', (ev) => openEntry(Number(ev.currentTarget.dataset.step), ev.currentTarget.dataset.month));
+  };
+  range.oninput = () => go(range.value);
+  $('#potBack').onclick = () => go(Number(range.value) - 1);
+  $('#potForward').onclick = () => go(Number(range.value) + 1);
+  $('#potForward').disabled = true;
+}
+
+function entryEffect(e, month) {
+  const steps = S.summary.timeline || [];
+  const i = steps.findLastIndex((st) => st.id === e.id && (!month || st.month === month));
+  if (e.deleted || i < 0) return '';
+  const after = steps[i];
+  const before = i ? steps[i - 1] : EMPTY_POT();
+  const num = (v, opts) => kr(v, opts).replace(/ kr$/, '');
+  const line = (label, b, a) => `<tr><td>${label}</td><td>${num(b)}</td><td>${num(a)}</td><td class="${a > b ? 'pos' : a < b ? 'neg' : 'muted'}">${num(a - b, { sign: true })}</td></tr>`;
+  const people = (key) => after.persons.map((p, n) => line(`<i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))}`, before.persons[n][key], p[key])).join('');
+  const behind = after.persons.find((p) => p.balance < 0);
+  return `
+    <h3>Så påverkades potten${e.type === 'aterkommande' ? ` i ${monthName(after.month)}` : ''}</h3>
+    <table class="effect">
+      <tr><th>kr</th><th>Före</th><th>Efter</th><th>Ändring</th></tr>
+      ${line('Kvar i potten', before.pot.left, after.pot.left)}
+      <tr><th colspan="4">Har på kontot</th></tr>${people('potHeld')}
+      <tr><th colspan="4">Äger av potten</th></tr>${people('potShare')}
+    </table>
+    <p class="small muted">${behind ? `Efteråt låg ${esc(nameOf(behind.key))} ${kr(-behind.balance)} efter.` : 'Efteråt låg ni jämnt.'} Allt räknas i datumordning.</p>`;
+}
+
 function overview() {
   const s = S.summary;
   const set = s.settlement;
@@ -582,16 +659,18 @@ function overview() {
     settle = '';
   }
 
-  const held = s.persons.map((p) => Math.max(0, p.potHeld));
-  const heldSum = held.reduce((a, b) => a + b, 0);
+  const steps = s.timeline || [];
   const pot = `
-    <div class="card">
-      <div class="pot-head"><span class="label">Kvar i potten</span><span class="chip">${s.percent ?? '?'} % av inkomst</span></div>
-      <div class="big">${kr(s.pot.left)}</div>
-      <div class="split${heldSum ? '' : ' empty'}">${held.map((h) => `<span style="flex:${heldSum ? h : 1}"></span>`).join('')}</div>
-      <div class="held">${s.persons.map((p) => `<div><span class="who"><i class="dot ${personClass(p.key)}"></i>${esc(nameOf(p.key))} har på kontot</span><strong>${kr(p.potHeld)}</strong></div>`).join('')}</div>
-      <div class="row" style="margin-top:10px"><span class="label">Insatt</span><span class="value">${kr(s.pot.in)}</span></div>
-      <div class="row"><span class="label">Använt</span><span class="value">${kr(s.pot.spent)}</span></div>
+    <div class="card" id="pot">
+      <div id="potNow">${potBody(steps.length)}</div>
+      ${steps.length ? `<div class="scrub">
+        <div class="scrub-bar">
+          <button class="link back" id="potBack" aria-label="Föregående händelse">${IC.chevron}</button>
+          <input type="range" id="potRange" min="0" max="${steps.length}" step="1" value="${steps.length}" aria-label="Potten över tid">
+          <button class="link" id="potForward" aria-label="Nästa händelse">${IC.chevron}</button>
+        </div>
+        <div id="potStep">${potStep(steps.length)}</div>
+      </div>` : ''}
     </div>`;
 
   const alertLink = (href, title, sub, icon = 'calendar') => `
@@ -621,10 +700,10 @@ function overview() {
         ].map(([label, k]) => `<tr><td class="muted small">${label}</td>${s.persons.map((p) => `<td>${kr(p[k])}</td>`).join('')}</tr>`).join('')}
         <tr><td class="muted small">Swish netto</td>${s.persons.map((p) => `<td>${kr(p.swishOut - p.swishIn, { sign: true })}</td>`).join('')}</tr>
         <tr><td class="muted small">Har på kontot</td>${s.persons.map((p) => `<td>${kr(p.potHeld)}</td>`).join('')}</tr>
-        <tr><td class="muted small">Del av potten</td>${s.persons.map((p) => `<td>${kr(p.potShare)}</td>`).join('')}</tr>
+        <tr><td class="muted small">Äger av potten</td>${s.persons.map((p) => `<td>${kr(p.potShare)}</td>`).join('')}</tr>
         <tr><td><strong>Saldo</strong></td>${s.persons.map((p) => `<td><strong class="${p.balance < 0 ? 'neg' : p.balance > 0 ? 'pos' : ''}">${kr(p.balance, { sign: true })}</strong></td>`).join('')}</tr>
       </table>
-      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster. "Har på kontot" är hur mycket av potten som ligger hos var och en. "Del av potten" är hur mycket som är ens eget. Skillnaden är saldot, och den jämnas ut med en swish.</p>
+      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster. "Har på kontot" är hur mycket av potten som ligger hos var och en. "Äger av potten" är hur mycket som är ens eget. Skillnaden är saldot, och den jämnas ut med en swish.</p>
     </div>`;
 
   const forecast = s.forecast.length
@@ -645,6 +724,7 @@ function overview() {
     ${set && set.amount < S.threshold ? `<p class="small muted" style="margin:0 6px">${esc(nameOf(set.from))} ligger ${kr(set.amount)} efter. Swish föreslås från ${kr(S.threshold)}.</p>` : ''}
     ${installGuide({ dismissible: true })}`;
 
+  bindPot();
   bindEntryRows();
   bindInstallGuide();
   $('#paid')?.addEventListener('click', () => recordSwish(S.me, set.to, set.amount));
@@ -700,7 +780,7 @@ function bindEntryRows() {
   $$('.entry[data-id]').forEach((li) => (li.onclick = () => openEntry(Number(li.dataset.id))));
 }
 
-function openEntry(id) {
+function openEntry(id, month) {
   const e = S.entries.find((x) => x.id === id);
   if (!e) return;
   const items = Array.isArray(e.items) && e.items.length
@@ -724,6 +804,7 @@ function openEntry(id) {
     <div style="display:flex;align-items:center;gap:12px">${iconFor(e)}<h2 style="margin:0">${esc(entryTitle(e))}</h2></div>
     <p class="muted small">#${e.id}${e.deleted ? ' · borttagen' : ''}</p>
     ${rows.map(([k, v]) => `<div class="row"><span class="label">${k}</span><span class="value">${esc(v)}</span></div>`).join('')}
+    ${entryEffect(e, month)}
     ${items}
     ${!e.deleted && (e.receipt || (Array.isArray(e.items) && e.items.length)) ? `<div class="actions">
       ${e.receipt ? `<button class="secondary" data-photo>${IC.image} Visa kvittot</button>` : ''}

@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-16-potten-over-tid",
+    "date": "2026-12-16",
+    "title": "Se hur potten har ändrats",
+    "items": [
+      "Överst ser ni nu både hur mycket av potten var och en har på kontot och hur mycket var och en äger.",
+      "Dra reglaget under potten bakåt för att se hur beloppen såg ut efter varje insättning och köp.",
+      "Öppna en insättning, ett köp eller en swish för att se hur alla belopp ändrades."
+    ]
+  },
+  {
     "id": "2026-12-13-har-pa-kontot",
     "date": "2026-12-13",
     "title": "Vem har pengarna",

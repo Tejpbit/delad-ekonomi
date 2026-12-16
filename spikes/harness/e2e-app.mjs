@@ -153,7 +153,8 @@ await shot(b, 'oversikt-kim');
 // Owed: Alex 12 000, Kim 7 500; spent 2 299,50; Alex's share = 2299.50*12000/19500 = 1415.08
 const view = await text(a, '#view');
 assert.match(view, /Kvar i potten[\s\S]*?17 200,50 kr/);
-assert.match(view, /Alex har på kontot\s*10 799,50 kr/);
+assert.match(await text(a, '[data-part="potHeld"]'), /Har på kontot\s*Alex\s*10 799,50 kr/);
+assert.match(await text(a, '[data-part="potShare"]'), /Äger av potten\s*Alex\s*10 584,92 kr/);
 assert.equal(await a.locator('#view .card.hero').count(), 0);
 assert.match(await a.textContent('#view > .card:first-child'), /Kvar i potten/);
 assert.match(view, /ligger 214,58 kr efter\. Swish föreslås från 500 kr/);
@@ -210,8 +211,30 @@ await a.waitForSelector('#view .card.hero');
 assert.match(await text(a, '#view'), /Använt\s*299 kr/);
 assert.match(await text(a, '#view'), /Du ska swisha Kim/);
 await shot(a, 'pengar-tillbaka');
+
+// Scrub the pot back: one step back is the state after the latest entry, two is before it
+const setPot = (i) => a.$eval('#potRange', (r, k) => { r.value = Number(r.max) + k; r.dispatchEvent(new Event('input')); }, i);
+await setPot(-1);
+assert.match(await text(a, '#potNow'), /I potten/);
+const heldThen = await text(a, '[data-part="potHeld"]');
+await shot(a, 'potten-bakat');
+await a.click('#potBack');
+assert.notEqual(await text(a, '[data-part="potHeld"]'), heldThen);
+await a.click('#potForward');
+assert.equal(await text(a, '[data-part="potHeld"]'), heldThen);
+await a.click('[data-step]');
+assert.match(await text(a, 'dialog'), /Så påverkades potten/);
+await a.click('dialog [data-close]');
+await a.$eval('#potRange', (r) => { r.value = 0; r.dispatchEvent(new Event('input')); });
+assert.match(await text(a, '#potNow'), /Innan ni började\s*Tillbaka till nu\s*0 kr/);
+await a.click('#potToNow');
+assert.match(await text(a, '#potNow'), /Kvar i potten/);
 await a.click('a[data-tab="historik"]');
 assert.match(await text(a, '.entry:has-text("Hotellet")'), /Tillbaka från Hotellet.*\+800 kr/s);
+await a.click('.entry:has-text("Hotellet")');
+assert.match(await text(a, '.effect'), /Kvar i potten.*\+800[\s\S]*Har på kontot\s*Alex[\d\s,−]*\+800\s*Kim/);
+await shot(a, 'post-effekt');
+await a.click('dialog [data-close]');
 
 // Fixed monthly income: this month is confirmed once its payday (25th) has passed, later months show as fixed forecast
 const paidThisMonth = new Date().getDate() >= 25;

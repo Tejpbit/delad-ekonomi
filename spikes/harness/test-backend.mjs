@@ -79,6 +79,9 @@ assert.deepEqual([a.share, b.share], [600000, 300000]);
 assert.deepEqual([a.balance, b.balance], [-300000, 300000]);
 assert.deepEqual([a.potShare, b.potShare], [600000, 300000]);
 assert.deepEqual([a.potHeld, b.potHeld], [900000, 0]);
+// the pot step by step, in date order: p1's purchase on 15 Jan comes before the incomes of 25 Jan and 25 Feb
+assert.deepEqual(s.summary.timeline.map((t) => [t.date, t.amount, t.pot.left]), [
+  ['2026-01-15', -300000, -300000], ['2026-01-25', 1200000, 900000], ['2026-02-03', -600000, 300000], ['2026-02-25', 600000, 900000]]);
 assert.deepEqual(s.summary.settlement, { from: 'p1', to: 'p2', amount: 300000 });
 ok('costs split by contribution; p1 owes p2 3 000 kr');
 
@@ -229,8 +232,22 @@ ok('rounding and formatting');
   const p1 = r.summary.persons.find((p) => p.key === 'p1');
   assert.equal(p1.paid, -200000);
   assert.deepEqual(r.summary.persons.map((p) => p.potHeld), [500000, 100000]);
-  assert.deepEqual(r.summary.settlement, { from: 'p1', to: 'p2', amount: 200000 });
   assert.match(JSON.parse(g.store.INBOX).p2.at(-1).body, /pengar tillbaka 2 000 kr från Hotell till/);
+  const matches = (st) => {
+    const last = st.summary.timeline.at(-1);
+    assert.deepEqual(last.pot, st.summary.pot);
+    assert.deepEqual(last.persons, st.summary.persons.map((p) => ({ key: p.key, potHeld: p.potHeld, potShare: p.potShare, balance: p.balance })));
+  };
+  matches(r);
+  const [was, is] = r.summary.timeline.slice(-2);
+  assert.deepEqual(is.persons.map((p, i) => p.potHeld - was.persons[i].potHeld), [200000, 0]);
+  const sw = c('ta', { action: 'save', entry: { type: 'swish', from: 'p1', to: 'p2', amount: 200000 } });
+  matches(sw);
+  assert.equal(sw.summary.timeline.at(-1).amount, 0);
+  const gone = c('ta', { action: 'delete', id: sw.saved });
+  matches(gone);
+  assert.equal(gone.summary.timeline.length, r.summary.timeline.length);
+  assert.deepEqual(r.summary.settlement, { from: 'p1', to: 'p2', amount: 200000 });
   assert.equal(c('ta', { action: 'save', entry: { type: 'aterbetalning', amount: -5 } }).ok, false);
   ok('money back returns to the pot; the one who got it owes it');
 }
@@ -254,6 +271,7 @@ ok('rounding and formatting');
   assert.equal(alex(r).owed, 1800000);
   assert.deepEqual(r.summary.missing.filter((m) => m.person === 'p1'), []);
   assert.deepEqual(r.summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05']);
+  assert.deepEqual(r.summary.timeline.map((t) => [t.id, t.date]), [[ruleId, '2026-03-25'], [ruleId, '2026-04-25'], [ruleId, '2026-05-25']]);
   assert.equal(r.summary.forecast.find((f) => f.month === '2026-06').amount, 600000);
   assert.deepEqual(c('ta', { action: 'setSetting', key: 'löningsdag', value: '15' }).summary.fixed.filter((f) => f.confirmed).map((f) => f.month), ['2026-03', '2026-04', '2026-05', '2026-06']);
   c('ta', { action: 'setSetting', key: 'löningsdag', value: '25' });
