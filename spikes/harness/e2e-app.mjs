@@ -119,8 +119,20 @@ const jpeg = await b.evaluate(() => {
   g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 600); g.fillStyle = '#000'; g.font = '20px monospace'; g.fillText('JYSK', 20, 40);
   return c.toDataURL('image/jpeg').split(',')[1];
 }).then((s) => Buffer.from(s, 'base64'));
+const today = new Date().toISOString().slice(0, 10);
+await b.route('**/exec', async (r) => {
+  const res = await r.fetch();
+  const body = await res.json();
+  if (body.receipt?.lines) body.receipt.date = '2020-12-20';
+  await r.fulfill({ response: res, json: body });
+});
 await b.setInputFiles('#pick', { name: 'kvitto.jpg', mimeType: 'image/jpeg', buffer: jpeg });
-await b.waitForSelector('#saveScan');
+await b.waitForSelector('#dateDoubt');
+assert.equal(await b.inputValue('#sDate'), today);
+await shot(b, 'kvitto-fel-ar');
+await b.fill('#sDate', '2026-11-28');
+assert.equal(await b.locator('#dateDoubt').count(), 0);
+await b.unroute('**/exec');
 assert.match(await text(b, '.check'), /Summerar till kvittots 1 148,90 kr/);
 await b.click('[data-photo2]');
 await b.waitForSelector('dialog img[data-zoom]');

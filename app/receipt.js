@@ -2,6 +2,15 @@
 
 export const ore = (v) => Math.round(v * 100);
 
+// Gemini sometimes misreads the year. A date in the future or more than 90 days back
+// is not trusted: today is used and the date that was read is returned as 'doubt'.
+export function receiptDate(raw, today) {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(raw || '') ? Date.parse(raw) : NaN;
+  if (Number.isNaN(t)) return { date: today, doubt: '' };
+  const age = (Date.parse(today) - t) / 86400000;
+  return age >= 0 && age <= 90 ? { date: raw, doubt: '' } : { date: today, doubt: raw };
+}
+
 // Gemini returns the receipt's lines as printed and only classifies them.
 // An item is its 'vara' line plus the 'detalj' lines under it; its price is the first
 // amount in that group (later amounts are subtotals after discount). Discount and

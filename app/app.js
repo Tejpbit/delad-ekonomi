@@ -1,4 +1,4 @@
-import { itemsFromLines } from './receipt.js?v=__VERSION__';
+import { itemsFromLines, receiptDate } from './receipt.js?v=__VERSION__';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -1180,12 +1180,14 @@ async function onReceipt(ev) {
     $('#preview').hidden = false;
     const r = await api('scanReceipt', { image: dataUrl.split(',')[1], mime: 'image/jpeg' }, 90000);
     const { items, total } = itemsFromLines(r.receipt.lines);
+    const { date, doubt } = receiptDate(r.receipt.date, S.today);
     scanned = {
       image: dataUrl,
       receipt: r.receiptFile || '',
       thumb: await downscale(file, 240),
       store: r.receipt.store || '',
-      date: /^\d{4}-\d{2}-\d{2}$/.test(r.receipt.date || '') ? r.receipt.date : S.today,
+      date,
+      dateDoubt: doubt,
       items: items.map((it) => ({ name: it.name, price: it.price, discount: it.discount, pant: it.pant, uncertain: it.uncertain, shared: true })),
       total,
       lines: r.receipt.lines,
@@ -1210,6 +1212,7 @@ function renderScan() {
   const shared = sc.items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
   const matches = sc.total !== null && all === sc.total;
   root.innerHTML = `
+    ${sc.dateDoubt ? `<p class="check bad" id="dateDoubt">${IC.alert} Datumet lästes som ${esc(sc.dateDoubt)}, vilket verkar fel. Dagens datum används. Ändra det längre ner om det behövs.</p>` : ''}
     <div class="section-head"><h2>Vad var gemensamt?</h2><button class="link" data-photo2>${IC.image} Jämför med kvittot</button></div>
     <div class="card list" data-editor>${itemsEditorHTML(sc.items)}</div>
     <p class="check ${matches ? 'ok' : 'bad'}">${matches ? `${IC.check} Summerar till kvittots ${kr(sc.total)}` : `${IC.alert} Varorna blir ${kr(all)} men kvittots total är ${sc.total === null ? 'okänd' : kr(sc.total)}. Kontrollera beloppen.`}</p>
@@ -1229,7 +1232,7 @@ function renderScan() {
   $('#allOn').onclick = () => { sc.items.forEach((i) => (i.shared = true)); renderScan(); };
   $('#allOff').onclick = () => { sc.items.forEach((i) => (i.shared = false)); renderScan(); };
   $('#sStore').oninput = (e) => (sc.store = e.target.value);
-  $('#sDate').oninput = (e) => (sc.date = e.target.value);
+  $('#sDate').oninput = (e) => { sc.date = e.target.value; sc.dateDoubt = ''; $('#dateDoubt')?.remove(); };
   $('#saveScan').onclick = async () => {
     const entry = {
       type: 'utlagg', person: $('#sPayer').value, date: sc.date, store: sc.store, amount: shared, receipt: sc.receipt,

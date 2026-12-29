@@ -70,7 +70,8 @@ var Ledger = (function () {
   }
 
   // opts.payday: day of the month incomes are paid (default 25). A month's income is
-  // only asked for once its payday has passed; forecasts are never asked for.
+  // only asked for once its payday has passed; forecasts are never asked for. Purchase
+  // dates never decide the first month: a misread receipt can be years off.
   function compute(entries, people, today, opts) {
     var payday = Math.min(31, Math.max(1, Number((opts && opts.payday) || 25)));
     var thisMonth = monthOf(today);
@@ -198,9 +199,10 @@ var Ledger = (function () {
       if (amount > 0) settlement = { from: debtor.key, to: creditor.key, amount: amount };
     }
 
-    var starts = live.filter(function (e) { return !e.fixed && e.type !== 'aterkommande' && e.type !== 'procent'; })
-      .map(function (e) { return e.month || monthOf(e.date); }).filter(Boolean).sort();
-    var start = starts.length ? starts[0] : thisMonth;
+    var agreed = pcts.length ? pcts[0].month : '';
+    var starts = live.filter(function (e) { return e.month && !e.fixed && (e.type === 'inkomst' || e.type === 'aterkommande'); })
+      .map(function (e) { return e.month > agreed ? e.month : agreed; }).sort();
+    var start = starts[0] || agreed || thisMonth;
     var missing = [];
     people.forEach(function (p) {
       monthsBetween(start, lastDue).forEach(function (m) {

@@ -249,6 +249,8 @@ ok('rounding and formatting');
   assert.equal(gone.summary.timeline.length, r.summary.timeline.length);
   assert.deepEqual(r.summary.settlement, { from: 'p1', to: 'p2', amount: 200000 });
   assert.equal(c('ta', { action: 'save', entry: { type: 'aterbetalning', amount: -5 } }).ok, false);
+  // a purchase with a misread year must not make the app ask for incomes since then
+  assert.deepEqual(c('ta', { action: 'save', entry: { type: 'utlagg', date: '2020-12-20', amount: 100 } }).summary.missing, []);
   ok('money back returns to the pot; the one who got it owes it');
 }
 
@@ -414,6 +416,15 @@ assert.match(call('ta', { action: 'inbox' }).message.body, /på A /);
 assert.match(call('ta', { action: 'inbox' }).message.body, /på B /);
 assert.equal(call('ta', { action: 'inbox' }).message.title, 'Ekonomi');
 ok('notification messages are queued, oldest first');
+
+{
+  const { receiptDate } = await import('../../app/receipt.js');
+  assert.deepEqual(receiptDate('2026-12-20', '2026-12-21'), { date: '2026-12-20', doubt: '' });
+  assert.deepEqual(receiptDate('2020-12-20', '2026-12-21'), { date: '2026-12-21', doubt: '2020-12-20' });
+  assert.deepEqual(receiptDate('2027-12-20', '2026-12-21'), { date: '2026-12-21', doubt: '2027-12-20' });
+  assert.deepEqual(receiptDate('', '2026-12-21'), { date: '2026-12-21', doubt: '' });
+  ok('an unlikely receipt date is replaced by today and flagged');
+}
 
 // The dev test page's actions still work
 assert.equal(call('ta', { action: 'inbox' }).ok, true);

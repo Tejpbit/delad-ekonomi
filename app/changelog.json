@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-29-ratt-startmanad",
+    "date": "2026-12-29",
+    "title": "Inga frågor om gamla månader",
+    "items": [
+      "Appen frågar bara efter inkomster från den månad då ni började, även om ett köp har ett äldre datum.",
+      "Om datumet på ett kvitto verkar fel används dagens datum, och appen ber dig kontrollera det innan du sparar."
+    ]
+  },
+  {
     "id": "2026-12-16-potten-over-tid",
     "date": "2026-12-16",
     "title": "Se hur potten har ändrats",
