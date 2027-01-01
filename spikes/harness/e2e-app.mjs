@@ -279,6 +279,34 @@ await a.click('dialog [data-save]');
 await toastSays(a, /sparad/);
 assert.match(await text(a, '.entry:has-text("JYSK")'), /1 148,90 kr/);
 
+// The pot pays 10 % of one item, the rest is the payer's own
+await a.click('.entry:has-text("JYSK")');
+await a.click('dialog [data-items]');
+await a.click('dialog .item:has-text("Doftljus") [data-edit]');
+const itemPrice = Number((await a.inputValue('dialog input[name="price"]')).replace(',', '.'));
+const tenth = Math.round(itemPrice * 10) / 100;
+const sv = (v) => v.toLocaleString('sv-SE', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2 }).replace(/\s/g, ' ');
+await a.fill('dialog input[name="percent"]', '150');
+await a.click('dialog form .actions button:not([type])');
+await toastSays(a, /mellan 0 och 100/);
+await a.click('dialog [data-percent="10"]');
+assert.ok((await text(a, 'dialog [data-part-sum]')).replace(/\s/g, ' ').includes(`Potten betalar ${sv(tenth)} kr`));
+await shot(a, 'del-av-vara');
+await a.click('dialog form .actions button:not([type])');
+assert.match(await text(a, 'dialog .item:has-text("Doftljus")'), /10 % från potten/);
+const partial = (await text(a, 'dialog [data-shared]')).replace(/\s/g, ' ');
+assert.equal(partial, `${sv(Math.round((1148.9 - itemPrice + tenth) * 100) / 100)} kr`);
+await shot(a, 'del-av-vara-lista');
+await a.click('dialog [data-save]');
+await toastSays(a, /sparad/);
+assert.ok((await text(a, '.entry:has-text("JYSK")')).replace(/\s/g, ' ').includes(partial));
+await a.click('.entry:has-text("JYSK")');
+assert.match(await text(a, 'dialog .item:has-text("Doftljus")'), /10 % från potten/);
+await a.click('dialog [data-close]');
+await a.click('#tabs a[data-tab=""]');
+assert.match(await text(a, '.even-out'), /Ska (swisha|få)/);
+await shot(a, 'jamna-ut');
+
 // New login link for me: still logged in here; the admin makes a new one for Kim, who is logged out
 await a.click('#profile');
 await a.click('#rotateMe');

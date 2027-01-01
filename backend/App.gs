@@ -336,16 +336,20 @@ function renamePeople(map) {
   Store.log(rename(Object.keys(map)[0]), 'personnycklar', null, null, { map: map });
 }
 
-// Receipt items as edited in the app: name, price in öre, and whether it was shared.
+// Receipt items as edited in the app: name, price in öre, whether it was shared, and
+// for a partly shared item the percentage the pot pays.
 function cleanItems(items) {
   if (!Array.isArray(items)) return null;
   return items.slice(0, 300).map(function (it) {
     var price = Math.round(Number(it && it.price));
-    return {
+    var percent = Math.round(Number(it && it.percent) * 100) / 100;
+    var item = {
       name: String((it && it.name) || '').slice(0, 200),
       price: isFinite(price) ? price : 0,
       shared: !(it && it.shared === false),
     };
+    if (item.shared && percent > 0 && percent < 100) item.percent = percent;
+    return item;
   });
 }
 

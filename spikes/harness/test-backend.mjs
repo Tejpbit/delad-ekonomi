@@ -365,6 +365,14 @@ ok('rounding and formatting');
   assert.equal(r.ok, true, r.error);
   const edited = r.entries.find((x) => x.id === id);
   assert.deepEqual(edited.items, [{ name: 'Mjölk 3%', price: 1895, shared: true }, { name: 'Godis', price: 2500, shared: false }]);
+  // A partly shared item keeps its percentage; values that mean all, nothing or nonsense are dropped
+  r = c('tb', { action: 'save', entry: { ...edited, amount: 190, items: [
+    { name: 'a', price: 1895, shared: true, percent: 10 }, { name: 'b', price: 1, shared: true, percent: 12.345 },
+    { name: 'c', price: 1, shared: true, percent: 100 }, { name: 'd', price: 1, shared: true, percent: -5 },
+    { name: 'e', price: 1, shared: true, percent: 'x' }, { name: 'f', price: 1, shared: false, percent: 10 }] } });
+  assert.deepEqual(r.entries.find((x) => x.id === id).items.map((i) => i.percent), [10, 12.35, undefined, undefined, undefined, undefined]);
+  const { potPart } = await import('../../app/receipt.js');
+  assert.deepEqual([{ price: 1895, shared: true, percent: 10 }, { price: 1895, shared: true }, { price: 1895, shared: false, percent: 10 }, { price: -1000, shared: true, percent: 25 }].map(potPart), [190, 1895, 0, -250]);
   assert.equal(edited.receipt, scan.receiptFile);
   assert.equal(edited.changedBy, 'p2');
   assert.equal(c('ta', { action: 'receiptImage', id: 'nope-nope-nope' }).ok, false);

@@ -1,4 +1,4 @@
-import { itemsFromLines, receiptDate } from './receipt.js?v=__VERSION__';
+import { itemsFromLines, potPart, receiptDate } from './receipt.js?v=__VERSION__';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -701,9 +701,9 @@ function overview() {
         <tr><td class="muted small">Swish netto</td>${s.persons.map((p) => `<td>${kr(p.swishOut - p.swishIn, { sign: true })}</td>`).join('')}</tr>
         <tr><td class="muted small">Har på kontot</td>${s.persons.map((p) => `<td>${kr(p.potHeld)}</td>`).join('')}</tr>
         <tr><td class="muted small">Äger av potten</td>${s.persons.map((p) => `<td>${kr(p.potShare)}</td>`).join('')}</tr>
-        <tr><td><strong>Saldo</strong></td>${s.persons.map((p) => `<td><strong class="${p.balance < 0 ? 'neg' : p.balance > 0 ? 'pos' : ''}">${kr(p.balance, { sign: true })}</strong></td>`).join('')}</tr>
+        <tr class="even-out"><td><strong>Jämna ut</strong></td>${s.persons.map((p) => `<td>${p.balance ? `<small>${p.balance < 0 ? 'Ska swisha' : 'Ska få'}</small><strong class="${p.balance < 0 ? 'neg' : 'pos'}">${kr(Math.abs(p.balance))}</strong>` : '<strong>Jämnt</strong>'}</td>`).join('')}</tr>
       </table>
-      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster. "Har på kontot" är hur mycket av potten som ligger hos var och en. "Äger av potten" är hur mycket som är ens eget. Skillnaden är saldot, och den jämnas ut med en swish.</p>
+      <p class="small muted">Köpen delas i proportion till vad var och en satt in i potten, så att ni betalar lika stor andel av era inkomster. "Har på kontot" är hur mycket av potten som ligger hos var och en. "Äger av potten" är hur mycket som är ens eget. Den som har mer på kontot än den äger ska swisha skillnaden till den andra.</p>
     </div>`;
 
   const forecast = s.forecast.length
@@ -784,7 +784,7 @@ function openEntry(id, month) {
   const e = S.entries.find((x) => x.id === id);
   if (!e) return;
   const items = Array.isArray(e.items) && e.items.length
-    ? `<h3>Varor från kvittot</h3><div class="items">${e.items.map((it) => `<div class="item${it.shared === false ? ' off' : ''}"><span class="name">${esc(it.name)}</span><span class="amount">${kr(it.price)}</span></div>`).join('')}</div>`
+    ? `<h3>Varor från kvittot</h3><div class="items">${e.items.map((it) => `<div class="item${it.shared === false ? ' off' : ''}"><span class="name">${esc(it.name)}${it.percent ? `<small>${partText(it)}</small>` : ''}</span><span class="amount">${kr(it.price)}</span></div>`).join('')}</div>`
     : '';
   const rows = [
     ['Typ', TYPE_NAME[e.type]],
@@ -987,16 +987,20 @@ function fixedDialog(e) {
 
 // ---------- receipt items and photo ----------
 // One editor for receipt items, used right after scanning and when editing a saved
-// receipt: toggle shared/private, edit name and price, add or remove items.
+// receipt: toggle shared/private, set how much the pot pays, edit name and price, add
+// or remove items.
 const itemsTotal = (items) => items.reduce((s, i) => s + i.price, 0);
-const itemsShared = (items) => items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
+const itemsShared = (items) => items.reduce((s, i) => s + potPart(i), 0);
+const partText = (it) => `${String(it.percent).replace('.', ',')} % från potten: ${kr(potPart(it))}`;
+const savedItem = (i) => ({ name: i.name, price: i.price, shared: i.shared, ...(i.shared && i.percent ? { percent: i.percent } : {}) });
+const splitNote = (items) => (items.some((i) => potPart(i) !== i.price) ? `Kvitto ${kr(itemsTotal(items))}, varav gemensamt ${kr(itemsShared(items))}` : '');
 
 function itemsEditorHTML(items) {
   return `
     <div class="items">${items.map((it, i) => `
       <div class="item${it.shared ? '' : ' off'}">
         <input type="checkbox" data-i="${i}" aria-label="Gemensamt: ${esc(it.name)}"${it.shared ? ' checked' : ''}>
-        <span class="name">${esc(it.name || 'Namnlös vara')}${!it.shared ? '<small style="color:var(--faint)">Privat</small>' : it.discount || it.pant || it.uncertain ? `<small${it.uncertain ? ' class="warn"' : ''}>${[it.discount ? `Rabatt −${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? 'Osäker, kontrollera beloppet' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
+        <span class="name">${esc(it.name || 'Namnlös vara')}${!it.shared ? '<small style="color:var(--faint)">Privat</small>' : it.percent || it.discount || it.pant || it.uncertain ? `<small${it.uncertain ? ' class="warn"' : ''}>${[it.percent ? partText(it) : '', it.discount ? `Rabatt −${kr(it.discount)}` : '', it.pant ? `inkl. pant ${kr(it.pant)}` : '', it.uncertain ? 'Osäker, kontrollera beloppet' : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
         <span class="amount">${kr(it.price)}</span>
         <button class="item-edit" data-edit="${i}" aria-label="Ändra ${esc(it.name)}">${IC.pencil}</button>
       </div>`).join('')}
@@ -1018,18 +1022,45 @@ function itemDialog(items, index, rerender) {
       <label>Namn</label><input name="name" required value="${esc(it.name)}">
       <label>Pris (kr)</label><input name="price" inputmode="decimal" required value="${krInput(it.price)}" placeholder="0">
       <label style="display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px"><input type="checkbox" name="shared"${it.shared ? ' checked' : ''}> Gemensam vara</label>
+      <div data-part-row>
+        <label for="itemPercent">Hur mycket betalar potten? (%)</label>
+        <input id="itemPercent" name="percent" inputmode="decimal" value="${String(it.percent ?? 100).replace('.', ',')}">
+        <div class="part-chips">${[10, 25, 50, 75, 100].map((p) => `<button type="button" class="chip" data-percent="${p}">${p} %</button>`).join('')}</div>
+        <p class="small" data-part-sum aria-live="polite"></p>
+      </div>
       <p class="small muted">Rabatter: skriv priset efter rabatt. En negativ rad (t.ex. en kupong) skrivs med minus.</p>
       <div class="actions">
         ${index >= 0 ? '<button type="button" class="danger" data-remove>Ta bort</button>' : ''}
         <button type="button" class="secondary" data-close>Avbryt</button><button>Spara</button>
       </div>
     </form>`, (d) => {
-    $('form', d).onsubmit = (ev) => {
+    const form = $('form', d);
+    const percentOf = () => {
+      const v = form.percent.value.replace(/[\s%]/g, '').replace(',', '.');
+      const p = /^\d+(\.\d+)?$/.test(v) ? Math.round(Number(v) * 100) / 100 : NaN;
+      return p <= 100 ? p : NaN;
+    };
+    const drawPart = () => {
+      const price = parseKr(form.price.value);
+      const percent = percentOf();
+      $('[data-part-row]', d).hidden = !form.shared.checked;
+      const ok = price !== null && !Number.isNaN(price) && !Number.isNaN(percent);
+      const part = ok ? potPart({ price, shared: percent > 0, percent }) : 0;
+      $('[data-part-sum]', d).textContent = ok ? `Potten betalar ${kr(part)}. Eget inköp: ${kr(price - part)}.` : 'Skriv ett pris och en andel mellan 0 och 100.';
+    };
+    form.addEventListener('input', drawPart);
+    $$('[data-percent]', d).forEach((b) => (b.onclick = () => { form.percent.value = b.dataset.percent; drawPart(); }));
+    drawPart();
+    form.onsubmit = (ev) => {
       ev.preventDefault();
       const f = ev.target;
       const price = parseKr(f.price.value);
       if (price === null || Number.isNaN(price)) return toast('Ange ett pris', true);
-      const next = { ...it, name: f.name.value.trim(), price, shared: f.shared.checked, uncertain: false };
+      const percent = f.shared.checked ? percentOf() : 100;
+      if (Number.isNaN(percent)) return toast('Ange en andel mellan 0 och 100 %', true);
+      const next = { ...it, name: f.name.value.trim(), price, shared: f.shared.checked && percent > 0, uncertain: false };
+      if (percent > 0 && percent < 100) next.percent = percent;
+      else delete next.percent;
       if (index >= 0) items[index] = next;
       else items.push(next);
       d.close();
@@ -1078,7 +1109,7 @@ function editItemsDialog(e) {
       <h2 style="margin:0">Varor · ${esc(e.store || 'Kvitto')}</h2>
       ${e.receipt ? `<button class="secondary" data-photo>${IC.image} Kvitto</button>` : ''}
     </div>
-    <p class="small muted">Bocka i det som var gemensamt, och tryck på pennan för att rätta en vara.</p>
+    <p class="small muted">Bocka i det som var gemensamt. Tryck på pennan för att rätta en vara eller låta potten betala bara en del av den.</p>
     <div data-editor></div>
     <div class="sum-line"><span>Gemensamt</span><strong data-shared></strong></div>
     <div class="actions"><button type="button" class="secondary" data-close>Avbryt</button><button data-save>Spara</button></div>`, (dd) => {
@@ -1093,9 +1124,7 @@ function editItemsDialog(e) {
   $('[data-save]', d).onclick = async () => {
     const shared = itemsShared(items);
     if (!shared) return toast('Minst en vara måste vara gemensam, annars kan du ta bort utlägget.', true);
-    const all = itemsTotal(items);
-    const entry = { ...e, items: items.map((i) => ({ name: i.name, price: i.price, shared: i.shared })), amount: shared,
-      note: items.some((i) => !i.shared) ? `Kvitto ${kr(all)}, varav gemensamt ${kr(shared)}` : '' };
+    const entry = { ...e, items: items.map(savedItem), amount: shared, note: splitNote(items) };
     if (await mutate('save', { entry }, `#${e.id} sparad`)) d.close();
   };
 }
@@ -1208,12 +1237,13 @@ function renderScan() {
     root.innerHTML = `<div class="card"><p>Hittade inga varor på bilden. Fota kvittot rakt ovanifrån, eller skriv in beloppet under "Skriv in".</p></div>`;
     return;
   }
-  const all = sc.items.reduce((s, i) => s + i.price, 0);
-  const shared = sc.items.filter((i) => i.shared).reduce((s, i) => s + i.price, 0);
+  const all = itemsTotal(sc.items);
+  const shared = itemsShared(sc.items);
   const matches = sc.total !== null && all === sc.total;
   root.innerHTML = `
     ${sc.dateDoubt ? `<p class="check bad" id="dateDoubt">${IC.alert} Datumet lästes som ${esc(sc.dateDoubt)}, vilket verkar fel. Dagens datum används. Ändra det längre ner om det behövs.</p>` : ''}
     <div class="section-head"><h2>Vad var gemensamt?</h2><button class="link" data-photo2>${IC.image} Jämför med kvittot</button></div>
+    <p class="small muted" style="margin:0 6px 8px">Tryck på pennan om potten bara ska betala en del av en vara.</p>
     <div class="card list" data-editor>${itemsEditorHTML(sc.items)}</div>
     <p class="check ${matches ? 'ok' : 'bad'}">${matches ? `${IC.check} Summerar till kvittots ${kr(sc.total)}` : `${IC.alert} Varorna blir ${kr(all)} men kvittots total är ${sc.total === null ? 'okänd' : kr(sc.total)}. Kontrollera beloppen.`}</p>
     <div class="actions"><button class="secondary" id="allOn">Alla gemensamma</button><button class="secondary" id="allOff">Inga</button></div>
@@ -1236,8 +1266,8 @@ function renderScan() {
   $('#saveScan').onclick = async () => {
     const entry = {
       type: 'utlagg', person: $('#sPayer').value, date: sc.date, store: sc.store, amount: shared, receipt: sc.receipt,
-      items: sc.items.map((i) => ({ name: i.name, price: i.price, shared: i.shared })),
-      note: sc.items.some((i) => !i.shared) ? `Kvitto ${kr(all)}, varav gemensamt ${kr(shared)}` : '',
+      items: sc.items.map(savedItem),
+      note: splitNote(sc.items),
     };
     if (await mutate('save', { entry }, `Utlägg ${kr(shared)} sparat`)) {
       scanned = null;

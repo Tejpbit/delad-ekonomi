@@ -128,6 +128,9 @@ p { margin: 6px 0; }
 .pot-part { margin-top: 16px; }
 .pot-part > .label { font-size: 13px; font-weight: 600; color: var(--muted); }
 .pot-part .split { margin: 6px 0 8px; }
+.part-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.part-chips button.chip { min-height: 40px; padding: 0 10px; font-size: 13px; }
+.even-out small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
 button.chip { border: 0; min-height: 0; color: var(--accent-soft-ink); background: var(--accent-soft); }
 .scrub { border-top: 1px solid var(--line-soft); padding-top: 8px; }
 .scrub-bar { display: flex; align-items: center; gap: 4px; }

@@ -1,5 +1,15 @@
 [
   {
+    "id": "2027-01-01-del-av-vara",
+    "date": "2027-01-01",
+    "title": "Dela bara en del av en vara",
+    "items": [
+      "Tryck på pennan vid en vara på kvittot för att välja hur många procent potten ska betala. Resten räknas som ditt eget inköp.",
+      "Det går också att ändra i efterhand på kvitton som redan är sparade.",
+      "Under Per person står det nu vem som ska swisha och vem som ska få pengar, i stället för ett saldo med plus och minus."
+    ]
+  },
+  {
     "id": "2026-12-29-ratt-startmanad",
     "date": "2026-12-29",
     "title": "Inga frågor om gamla månader",

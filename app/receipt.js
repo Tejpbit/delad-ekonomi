@@ -2,6 +2,10 @@
 
 export const ore = (v) => Math.round(v * 100);
 
+// The part of an item the pot pays, in öre. 'percent' is only set on an item that is
+// partly shared; a shared item without it is paid in full by the pot.
+export const potPart = (it) => (!it.shared ? 0 : it.percent ? Math.round((it.price * it.percent) / 100) : it.price);
+
 // Gemini sometimes misreads the year. A date in the future or more than 90 days back
 // is not trusted: today is used and the date that was read is returned as 'doubt'.
 export function receiptDate(raw, today) {
